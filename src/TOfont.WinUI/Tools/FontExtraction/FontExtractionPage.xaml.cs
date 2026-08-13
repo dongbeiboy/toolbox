@@ -30,7 +30,7 @@ public sealed partial class FontExtractionPage : Page
     {
         InitializeComponent();
         ModeSwitch.ItemsSource = new[] { "文字取模", "图片取模", "字体库", "字库导入" };
-        Loaded += (_, _) =>
+        Loaded += async (_, _) =>
         {
             if (!_fontsLoaded)
             {
@@ -38,8 +38,23 @@ public sealed partial class FontExtractionPage : Page
                 _fontsLoaded = true;
             }
             RenderEmptyGrid();
+            await ShowNotImplementedNotice();
         };
         ActualThemeChanged += (_, _) => ReRender();
+    }
+
+    /// <summary>取模工具尚未完善，打开页面时弹窗提醒。</summary>
+    private async Task ShowNotImplementedNotice()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "提示",
+            Content = "取模工具还没写好，部分功能可能不可用或结果有误，请谨慎使用。",
+            CloseButtonText = "知道了",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        await dialog.ShowAsync();
     }
 
     private void PopulateFonts()

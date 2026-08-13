@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using TOfont.WinUI.Services;
+using TOfont.WinUI.Tools.McpTool;
 
 namespace TOfont.WinUI;
 
@@ -51,6 +52,9 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // 预热 MCP 配置存储：首次运行时自动生成预设配置（mcps.json）
+        _ = McpConfigStore.Servers;
+
         _window = new MainWindow();
         _window.Activate();
     }

@@ -1,0 +1,168 @@
+<Page
+    x:Class="TOfont.WinUI.Tools.McpTool.McpPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+
+    <Grid Padding="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题 -->
+        <StackPanel Spacing="4" Margin="0,0,0,16">
+            <TextBlock Text="MCP 管理" FontSize="28" FontWeight="Bold" />
+            <TextBlock Text="管理 stdio 类型 MCP Server：连接逻辑分析仪上位机等外部工具，查看并调用其暴露的工具。"
+                FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左列：配置列表 -->
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <ListView x:Name="ConfigList" SelectionChanged="OnConfigSelectionChanged"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                    CornerRadius="8" Padding="4">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Padding="12,10" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Command}" FontSize="11"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets"
+                                    FontSize="12" Padding="6" Background="Transparent" BorderThickness="0"
+                                    Tag="{Binding}" Click="OnDeleteConfig" ToolTipService.ToolTip="删除配置" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <Button Grid.Row="1" Content="＋ 添加 MCP 配置" Click="OnAddConfig"
+                    HorizontalAlignment="Stretch" />
+            </Grid>
+
+            <!-- 右列：配置详情 -->
+            <ScrollViewer Grid.Column="1">
+                <StackPanel x:Name="DetailPanel" Spacing="14" Visibility="Collapsed">
+
+                    <!-- 头部：名称 + 状态 + 启停按钮 -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock x:Name="DetailName" FontSize="20" FontWeight="SemiBold" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="#808080"
+                                    VerticalAlignment="Center" />
+                                <TextBlock x:Name="StatusText" FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="StartStopBtn" Click="OnStartStop" />
+                            <Button Content="保存修改" Click="OnSaveConfig"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 配置编辑表单 -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                        CornerRadius="8" Padding="16">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="连接配置" FontWeight="SemiBold" FontSize="14" />
+                            <TextBox x:Name="EditName" Header="名称" PlaceholderText="如 dla-16" />
+                            <TextBox x:Name="EditCommand" Header="命令"
+                                PlaceholderText="如 D:\python\3.11.9\python.exe" />
+                            <TextBox x:Name="EditArgs" Header="参数（每行一个）"
+                                PlaceholderText="如 -m&#x0a;dla16_mcp.main" Height="80"
+                                TextWrapping="Wrap" AcceptsReturn="True" />
+                            <TextBox x:Name="EditWorkingDir" Header="工作目录"
+                                PlaceholderText="如 F:\dev\github\DLA-16MCP" />
+                            <TextBox x:Name="EditEnv" Header="环境变量（每行 KEY=VALUE，可选）"
+                                PlaceholderText="如 DEBUG=1" Height="60"
+                                TextWrapping="Wrap" AcceptsReturn="True" />
+                            <TextBlock x:Name="SaveHint" FontSize="12"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 工具列表与调用 -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                        CornerRadius="8" Padding="16">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="工具" FontWeight="SemiBold" FontSize="14" />
+                            <TextBlock x:Name="ToolsEmptyHint" FontSize="12"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Text="启动连接后，点击下方按钮列出工具。" />
+                            <Button x:Name="ListToolsBtn" Content="列出工具" Click="OnListTools"
+                                IsEnabled="False" />
+                            <ListView x:Name="ToolsList" SelectionChanged="OnToolSelectionChanged"
+                                MaxHeight="200" Visibility="Collapsed">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Padding="8,6" Spacing="2">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Description}" FontSize="11"
+                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+
+                            <!-- 调用区 -->
+                            <StackPanel x:Name="CallPanel" Spacing="8" Visibility="Collapsed">
+                                <TextBlock Text="调用测试" FontWeight="SemiBold" FontSize="14" />
+                                <TextBox x:Name="CallArgs" Header="参数（JSON 对象，可留空）"
+                                    PlaceholderText='如 {"sample_rate_hz": 100000000, "time_us": 500}'
+                                    TextWrapping="Wrap" AcceptsReturn="True" Height="72" />
+                                <Button Content="调用工具" Click="OnCallTool" />
+                                <TextBox x:Name="CallResult" Header="返回结果" IsReadOnly="True"
+                                    TextWrapping="Wrap" Height="180" FontFamily="Consolas"
+                                    FontSize="12" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 日志 -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                        CornerRadius="8" Padding="16">
+                        <StackPanel Spacing="8">
+                            <Grid>
+                                <TextBlock Text="进程日志" FontWeight="SemiBold" FontSize="14" />
+                                <Button Content="清空" HorizontalAlignment="Right" FontSize="12"
+                                    Padding="8,4" Background="Transparent" BorderThickness="0"
+                                    Click="OnClearLog" />
+                            </Grid>
+                            <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap"
+                                Height="150" FontFamily="Consolas" FontSize="11"
+                                PlaceholderText="MCP 进程的 stderr 输出会显示在这里…" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Page>

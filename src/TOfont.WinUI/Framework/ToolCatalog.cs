@@ -1,4 +1,5 @@
 using TOfont.WinUI.Tools.FontExtraction;
+using TOfont.WinUI.Tools.McpTool;
 using TOfont.WinUI.Tools.SerialPortTool;
 
 namespace TOfont.WinUI.Framework;
@@ -24,6 +25,13 @@ public static class ToolCatalog
             Title = "串口助手",
             Glyph = "\uE950",
             PageType = typeof(SerialPortPage)
+        },
+        new()
+        {
+            Id = "mcp",
+            Title = "MCP 管理",
+            Glyph = "\uE8F1",
+            PageType = typeof(McpPage)
         },
         // 未来新工具在此追加一行即可
     ];
