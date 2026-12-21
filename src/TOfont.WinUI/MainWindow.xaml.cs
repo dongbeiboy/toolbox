@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
 using TOfont.WinUI.Framework;
 using TOfont.WinUI.Pages;
@@ -20,7 +19,6 @@ public sealed partial class MainWindow : Window
 
     private bool _isActive = true;
     private bool _isDark;
-    private IntPtr _iconHandle;
     private bool _iconSet;
     private readonly AccessibilitySettings _accessibility = new();
     private bool _isHighContrast;
@@ -34,6 +32,7 @@ public sealed partial class MainWindow : Window
     {
         _current = this;
         InitializeComponent();
+        SetWindowIcon();
         ExtendsContentIntoTitleBar = true;
         try { SystemBackdrop = new MicaBackdrop(); } catch { }
 
@@ -85,7 +84,6 @@ public sealed partial class MainWindow : Window
             UpdateTitleBar();
             SetWindowIcon();
         };
-        Closed += (_, _) => DestroyIconHandle();
     }
 
     public static IntPtr GetHandle()
@@ -315,38 +313,17 @@ public sealed partial class MainWindow : Window
 
     private void SetWindowIcon()
     {
+        if (_iconSet || AppWindow == null) return;
         try
         {
-            // 只设置一次，避免每次窗口激活都创建新的 HICON 导致 GDI 句柄泄漏
-            if (_iconSet) return;
-            var hwnd = GetHandle();
-            if (hwnd == IntPtr.Zero) return;
-            var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icon.png");
+            // 设置窗口与任务栏图标；可执行文件本身的图标由 ApplicationIcon 嵌入
+            var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico");
             if (!System.IO.File.Exists(iconPath)) return;
-            using var bitmap = new System.Drawing.Bitmap(iconPath);
-            _iconHandle = bitmap.GetHicon();
-            const uint WM_SETICON = 0x0080;
-            SendMessage(hwnd, WM_SETICON, 0, _iconHandle);
-            SendMessage(hwnd, WM_SETICON, 1, _iconHandle);
+            AppWindow.SetIcon(iconPath);
             _iconSet = true;
         }
         catch { }
     }
-
-    private void DestroyIconHandle()
-    {
-        if (_iconHandle != IntPtr.Zero)
-        {
-            DestroyIcon(_iconHandle);
-            _iconHandle = IntPtr.Zero;
-        }
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, int wParam, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr hIcon);
 
     private void UpdateTitleBar()
     {
