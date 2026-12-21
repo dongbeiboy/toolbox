@@ -10,6 +10,7 @@ using System.Text;
 using TOfont.WinUI.Framework;
 using TOfont.WinUI.Pages;
 using Windows.System;
+using Windows.UI.ViewManagement;
 
 namespace TOfont.WinUI;
 
@@ -21,6 +22,9 @@ public sealed partial class MainWindow : Window
     private bool _isDark;
     private IntPtr _iconHandle;
     private bool _iconSet;
+    private readonly AccessibilitySettings _accessibility = new();
+    private bool _isHighContrast;
+    private Microsoft.UI.Xaml.XamlRoot? _subscribedXamlRoot;
     private readonly Dictionary<string, Page> _pageCache = new();
 
     private HomePage? _homePage;
@@ -55,6 +59,18 @@ public sealed partial class MainWindow : Window
         if (Content is FrameworkElement root)
             root.ActualThemeChanged += (_, _) => { RefreshTheme(); UpdateTitleBar(); };
 
+        try
+        {
+            _isHighContrast = _accessibility.HighContrast;
+            _accessibility.HighContrastChanged += (_, _) =>
+                DispatcherQueue.TryEnqueue(() => { RefreshTheme(); UpdateTitleBar(); });
+        }
+        catch { }
+
+        UpdatePaneToggleAutomation();
+        if (AppWindow != null)
+            AppWindow.Changed += (_, _) => SetTitleBarDragRegion();
+
 #if DEBUG
         // Debug 专属：按住 Ctrl+Alt 再左键点击，把控件类型链复制到剪贴板
         if (Content is FrameworkElement debugRoot)
@@ -67,6 +83,7 @@ public sealed partial class MainWindow : Window
         {
             RefreshTheme();
             UpdateTitleBar();
+            SubscribeXamlRoot();
             SetTitleBarDragRegion();
         };
         TitleBarArea.SizeChanged += (_, _) => SetTitleBarDragRegion();
@@ -168,8 +185,28 @@ public sealed partial class MainWindow : Window
 
     private void RefreshTheme()
     {
-        try { _isDark = (Content as FrameworkElement)?.ActualTheme == ElementTheme.Dark; }
+        try
+        {
+            _isDark = (Content as FrameworkElement)?.ActualTheme == ElementTheme.Dark;
+            _isHighContrast = _accessibility.HighContrast;
+        }
         catch { }
+    }
+
+    private void SubscribeXamlRoot()
+    {
+        var xamlRoot = TitleBarArea.XamlRoot;
+        if (xamlRoot == null || ReferenceEquals(xamlRoot, _subscribedXamlRoot)) return;
+        _subscribedXamlRoot = xamlRoot;
+        xamlRoot.Changed += (_, _) => SetTitleBarDragRegion();
+    }
+
+    private void UpdatePaneToggleAutomation()
+    {
+        if (PaneToggleBtn == null || NavView == null) return;
+        var open = NavView.IsPaneOpen;
+        AutomationProperties.SetName(PaneToggleBtn, open ? "折叠导航栏" : "展开导航栏");
+        AutomationProperties.SetHelpText(PaneToggleBtn, open ? "左侧导航栏已展开，点击折叠" : "左侧导航栏已折叠，点击展开");
     }
 
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -209,24 +246,36 @@ public sealed partial class MainWindow : Window
     private void SetTitleBarDragRegion()
     {
         if (AppWindow == null) return;
-        var scale = TitleBarArea.XamlRoot.RasterizationScale;
+        var xamlRoot = TitleBarArea.XamlRoot;
+        if (xamlRoot == null) return;
+        var scale = xamlRoot.RasterizationScale;
         var w = (int)(TitleBarArea.ActualWidth * scale);
         var h = (int)(TitleBarArea.ActualHeight * scale);
-        // 左侧约 60px 留给折叠按钮（可点击），其余区域为拖拽区
-        var btnEnd = (int)(60 * scale);
-        var colEnd = (int)(200 * scale);
-        var rects = new[]
-        {
-            new Windows.Graphics.RectInt32(btnEnd, 0, colEnd - btnEnd, h),
-            new Windows.Graphics.RectInt32(colEnd, 0, w - colEnd, h)
-        };
-        AppWindow.TitleBar.SetDragRectangles(rects);
+        if (w <= 0 || h <= 0) return;
+
+        var leftInset = AppWindow.TitleBar.LeftInset;
+        var rightInset = AppWindow.TitleBar.RightInset;
+        var start = Math.Max(leftInset, (int)(60 * scale));
+        var end = w - rightInset;
+        if (end <= start) return;
+        var colEnd = Math.Clamp((int)(NavView.OpenPaneLength * scale), start, end);
+
+        var rects = new List<Windows.Graphics.RectInt32>(2);
+        if (colEnd > start)
+            rects.Add(new Windows.Graphics.RectInt32(start, 0, colEnd - start, h));
+        if (end > colEnd)
+            rects.Add(new Windows.Graphics.RectInt32(colEnd, 0, end - colEnd, h));
+        if (rects.Count == 0) return;
+        try { AppWindow.TitleBar.SetDragRectangles(rects.ToArray()); }
+        catch { }
     }
 
     /// <summary>标题栏汉堡按钮：折叠/展开左侧导航。</summary>
     private void OnTogglePane(object sender, RoutedEventArgs e)
     {
         NavView.IsPaneOpen = !NavView.IsPaneOpen;
+        UpdatePaneToggleAutomation();
+        SetTitleBarDragRegion();
     }
 
     private void SetWindowIcon()
@@ -267,6 +316,19 @@ public sealed partial class MainWindow : Window
     private void UpdateTitleBar()
     {
         if (AppWindow == null) return;
+        if (_isHighContrast)
+        {
+            // 高对比度主题下不覆盖系统标题栏颜色
+            AppWindow.TitleBar.BackgroundColor = null;
+            AppWindow.TitleBar.InactiveBackgroundColor = null;
+            AppWindow.TitleBar.ButtonBackgroundColor = null;
+            AppWindow.TitleBar.ButtonInactiveBackgroundColor = null;
+            AppWindow.TitleBar.ButtonForegroundColor = null;
+            AppWindow.TitleBar.ButtonHoverForegroundColor = null;
+            AppWindow.TitleBar.ButtonHoverBackgroundColor = null;
+            AppWindow.TitleBar.ButtonInactiveForegroundColor = null;
+            return;
+        }
         var isDark = IsDark;
         var fg = isDark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
         var hoverBg = isDark
@@ -281,6 +343,5 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.ButtonHoverForegroundColor = fg;
         AppWindow.TitleBar.ButtonHoverBackgroundColor = hoverBg;
         AppWindow.TitleBar.ButtonInactiveForegroundColor = isDark ? Microsoft.UI.Colors.Gray : Microsoft.UI.Colors.DimGray;
-        TitleBarArea.Background = null;
     }
 }

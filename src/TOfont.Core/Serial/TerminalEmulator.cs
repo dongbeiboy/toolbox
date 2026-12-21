@@ -1,13 +1,13 @@
 using System.Text;
 
-namespace TOfont.WinUI.Tools.SerialPortTool;
+namespace TOfont.Core.Serial;
 
 /// <summary>
 /// 简易终端仿真器 — 处理串口控制字符，把原始字节流变成"像终端"的文本：
-///   - 0x08 退格：删除光标前一个字符
-///   - 回车单独出现（无换行）：回到当前行首，后续文本覆盖该行（U-Boot 倒计时等）
-///   - ANSI 转义 \x1b[...：解析并忽略（清屏/光标移动/颜色），不显示乱码
-/// 状态跨数据包保持（退格可作用于之前分包收到的文本）。
+///   - 0x08 退格：删除光标前一个字符（不跨行）
+///   - 回车单独出现（无换行）：光标回到当前行首，后续文本按光标位置覆盖该行（U-Boot 倒计时等）
+///   - ANSI 转义 \x1b[...：解析并忽略（清屏/擦除行/光标/颜色），不显示乱码
+/// 光标、行状态与未完成的转义/CR 跨数据包保持。
 ///
 /// 增量输出约定：
 ///   <see cref="Feed"/> 返回 true 表示本次发生"改写历史"（退格/回车覆盖/清屏/裁剪），
@@ -20,8 +20,14 @@ public sealed class TerminalEmulator
     private const int MaxChars = 50000;
     private readonly StringBuilder _sb = new();
 
+    /// <summary>光标位置（下一个可打印字符写入/覆盖的下标）</summary>
+    private int _cursor;
+
     /// <summary>ANSI 序列可能跨数据包，未完整时暂存</summary>
     private string _pendingEsc = "";
+
+    /// <summary>包尾单独出现的 CR — 等下一包判断是 CRLF 还是单独回车</summary>
+    private bool _pendingCr;
 
     /// <summary>上次已同步到 UI 的字符位置（增量追加的起点）</summary>
     private int _flushed;
@@ -32,10 +38,15 @@ public sealed class TerminalEmulator
     /// <summary>当前累积的完整终端文本（上限 50k 字符）。</summary>
     public string Text => _sb.ToString();
 
+    /// <summary>当前光标位置（0 ~ Text.Length）</summary>
+    public int Cursor => _cursor;
+
     public void Clear()
     {
         _sb.Clear();
+        _cursor = 0;
         _pendingEsc = "";
+        _pendingCr = false;
         _flushed = 0;
         _dirty = false;
     }
@@ -53,10 +64,22 @@ public sealed class TerminalEmulator
         // 拼接上一个包残留的未完成转义序列
         var data = _pendingEsc + input;
         _pendingEsc = "";
-
-        var lineStart = 0;          // 当前行起始（用于回车覆盖）
-        var lineEnd = _sb.Length;   // 当前行文本结束
         var i = 0;
+
+        // 上一包以 CR 结尾：本包首字符是 LF 则视为 CRLF，否则执行单独回车
+        if (_pendingCr)
+        {
+            _pendingCr = false;
+            if (i < data.Length && data[i] == '\n')
+            {
+                AppendNewLine();
+                i++;
+            }
+            else
+            {
+                MoveCursorToLineStart();
+            }
+        }
 
         while (i < data.Length)
         {
@@ -73,19 +96,26 @@ public sealed class TerminalEmulator
                     while (k < data.Length && !(data[k] >= 0x40 && data[k] <= 0x7E))
                         k++;
                     if (k >= data.Length) { _pendingEsc = data[i..]; break; }
-                    var seq = data[(i + 2)..k];
+                    // 含终止字节的完整序列，如 "2J"、"K"
+                    var seq = data[(i + 2)..(k + 1)];
                     if (seq is "2J" or "3J" or "1J")
                     {
-                        // 清屏：整个清空
+                        // 清屏
                         _sb.Clear();
-                        lineStart = lineEnd = 0;
+                        _cursor = 0;
                         _dirty = true;
                     }
                     else if (seq == "K")
                     {
-                        // 清当前行光标后：截断到当前行起始
-                        if (lineEnd < _sb.Length) _sb.Length = lineEnd;
-                        _dirty = true;
+                        // 消除光标到行尾
+                        var end = _cursor;
+                        while (end < _sb.Length && _sb[end] != '\n')
+                            end++;
+                        if (end > _cursor)
+                        {
+                            _sb.Remove(_cursor, end - _cursor);
+                            _dirty = true;
+                        }
                     }
                     // 其他（光标移动/颜色等）直接忽略
                     i = k + 1;
@@ -100,49 +130,47 @@ public sealed class TerminalEmulator
 
             switch (c)
             {
-                case '\b': // 退格：删当前行最后一个字符
-                    if (lineEnd > lineStart)
-                    {
-                        lineEnd--;
-                        _sb.Length = lineEnd;
-                        _dirty = true;
-                    }
+                case '\r': // 回车：回当前行首；紧跟 LF 视为换行
                     i++;
-                    break;
-
-                case '\r': // 回车：回当前行首，后续覆盖（CRLF 视为换行）
-                    i++;
-                    if (i < data.Length && data[i] == '\n')
+                    if (i < data.Length)
                     {
-                        _sb.Append('\n');
-                        lineStart = lineEnd = _sb.Length;
-                        i++;
+                        if (data[i] == '\n')
+                        {
+                            AppendNewLine();
+                            i++;
+                        }
+                        else
+                        {
+                            MoveCursorToLineStart();
+                        }
                     }
                     else
                     {
-                        lineEnd = lineStart;
-                        _dirty = true;
+                        _pendingCr = true;
                     }
                     break;
 
-                case '\n': // 换行：开新行
-                    _sb.Append('\n');
-                    lineStart = lineEnd = _sb.Length;
+                case '\n': // 换行
+                    AppendNewLine();
+                    i++;
+                    break;
+
+                case '\b': // 退格：删光标前一个字符（不跨行）
+                    Backspace();
                     i++;
                     break;
 
                 case '\t':
-                    _sb.Append("    ");
-                    lineEnd = _sb.Length;
+                    WriteAtCursor(' ');
+                    WriteAtCursor(' ');
+                    WriteAtCursor(' ');
+                    WriteAtCursor(' ');
                     i++;
                     break;
 
                 default:
                     if (c >= 0x20 && c != 0x7F) // 可打印（DEL 忽略）
-                    {
-                        _sb.Append(c);
-                        lineEnd = _sb.Length;
-                    }
+                        WriteAtCursor(c);
                     i++;
                     break;
             }
@@ -153,9 +181,13 @@ public sealed class TerminalEmulator
         {
             var remove = _sb.Length - MaxChars;
             _sb.Remove(0, remove);
+            _cursor = Math.Max(0, _cursor - remove);
             var nl = _sb.ToString().IndexOf('\n');
-            if (nl > 0) _sb.Remove(0, nl + 1);
-            lineStart = lineEnd = _sb.Length;
+            if (nl > 0)
+            {
+                _sb.Remove(0, nl + 1);
+                _cursor = Math.Max(0, _cursor - (nl + 1));
+            }
             _dirty = true;
         }
 
@@ -177,5 +209,44 @@ public sealed class TerminalEmulator
         var delta = _sb.ToString(_flushed, _sb.Length - _flushed);
         _flushed = _sb.Length;
         return delta;
+    }
+
+    /// <summary>把光标处写成字符：位于末尾则追加，否则覆盖已有字符</summary>
+    private void WriteAtCursor(char c)
+    {
+        if (_cursor == _sb.Length)
+        {
+            _sb.Append(c);
+            _cursor++;
+            return;
+        }
+        _sb[_cursor] = c;
+        _cursor++;
+        _dirty = true;
+    }
+
+    private void Backspace()
+    {
+        if (_cursor <= 0) return;
+        if (_sb[_cursor - 1] == '\n') return; // 行首退格不跨行
+        _sb.Remove(_cursor - 1, 1);
+        _cursor--;
+        _dirty = true;
+    }
+
+    /// <summary>换行：光标移到末尾并追加 LF</summary>
+    private void AppendNewLine()
+    {
+        _cursor = _sb.Length;
+        _sb.Append('\n');
+        _cursor++;
+    }
+
+    private void MoveCursorToLineStart()
+    {
+        var pos = _cursor;
+        while (pos > 0 && _sb[pos - 1] != '\n')
+            pos--;
+        _cursor = pos;
     }
 }

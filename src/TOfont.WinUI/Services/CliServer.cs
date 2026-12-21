@@ -3,12 +3,14 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using TOfont.Core.Serial;
 
 namespace TOfont.WinUI.Services;
 
 /// <summary>
-/// CLI 模式 HTTP 服务 — 通过 TcpListener 手写极简 HTTP 服务器，监听 127.0.0.1。
-/// 让 agent 工具通过 REST API 远程使用串口助手。
+/// CLI 模式 HTTP 服务 — 通过 TcpListener 手写极简 HTTP 服务器，仅监听 127.0.0.1。
+/// 让 agent 工具通过 REST API 远程使用串口助手。出于安全考虑不返回 CORS 头，
+/// 校验 Host 仅允许 127.0.0.1 / localhost / ::1，并拒绝非 JSON 的 POST 请求体。
 ///
 /// API：
 ///   GET  /api/health              → 服务健康检查
@@ -16,14 +18,30 @@ namespace TOfont.WinUI.Services;
 ///   GET  /api/status              → 当前串口状态
 ///   POST /api/open                → 打开串口 {port, baud, dataBits, stopBits, parity}
 ///   POST /api/close               → 关闭串口
-///   POST /api/send                → 发送 {data, mode:"hex"|"text", encoding:"gbk"|"utf-8"}
-///   GET  /api/read?format=hex     → 读取并清空接收数据 {data, bytes}（拉模式）
+///   POST /api/send                → 发送 {data, mode:"hex"|"text", encoding:"gbk"|"utf-8"|...}
+///   GET  /api/read?format=hex     → 读取并清空接收数据 {data, bytes, dropped, format}（拉模式）
 ///   GET  /api/stream?format=hex   → SSE 长连接实时推送接收数据（推模式，EventSource 可直接消费）
 /// </summary>
 public sealed class CliServer : IDisposable
 {
+    private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
+
+    private static readonly Dictionary<string, string[]> AllowedMethods = new(StringComparer.Ordinal)
+    {
+        ["/api/health"] = ["GET"],
+        ["/api/ports"] = ["GET"],
+        ["/api/status"] = ["GET"],
+        ["/api/open"] = ["POST"],
+        ["/api/close"] = ["POST"],
+        ["/api/send"] = ["POST"],
+        ["/api/read"] = ["GET"],
+        ["/api/stream"] = ["GET"]
+    };
+
     private readonly SerialPortCliService _service = new();
     private readonly SemaphoreSlim _gate = new(1, 1); // 串口单客户端，请求串行处理
+    private readonly object _clientsLock = new();
+    private readonly HashSet<TcpClient> _clients = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptLoop;
@@ -42,18 +60,24 @@ public sealed class CliServer : IDisposable
         lock (this)
         {
             if (IsRunning) return "";
+            TcpListener? listener = null;
             try
             {
-                _listener = new TcpListener(IPAddress.Loopback, Port);
-                _listener.Start();
+                listener = new TcpListener(IPAddress.Loopback, Port);
+                listener.Start();
+                _listener = listener;
                 _cts = new CancellationTokenSource();
                 IsRunning = true;
-                _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token));
+                var token = _cts.Token;
+                _acceptLoop = Task.Run(() => AcceptLoopAsync(listener, token));
                 return "";
             }
             catch (Exception ex)
             {
-                Stop();
+                try { listener?.Stop(); } catch { }
+                _listener = null;
+                _cts = null;
+                IsRunning = false;
                 return ex.Message;
             }
         }
@@ -61,46 +85,74 @@ public sealed class CliServer : IDisposable
 
     public void Stop()
     {
+        TcpListener? listener;
+        CancellationTokenSource? cts;
+        Task? loop;
         lock (this)
         {
             if (!IsRunning) return;
-            _cts?.Cancel();
-            try { _listener?.Stop(); } catch { }
+            IsRunning = false;
+            listener = _listener;
+            cts = _cts;
+            loop = _acceptLoop;
             _listener = null;
             _cts = null;
-            IsRunning = false;
-            try { _service.Close(); } catch { }
+            _acceptLoop = null;
         }
+
+        try { cts?.Cancel(); } catch { }
+        try { listener?.Stop(); } catch { }
+
+        TcpClient[] clients;
+        lock (_clientsLock)
+            clients = _clients.ToArray();
+        foreach (var client in clients)
+        {
+            try { client.Close(); } catch { }
+        }
+
+        try { loop?.Wait(TimeSpan.FromSeconds(2)); } catch { }
+        try { _service.Close(); } catch { }
     }
 
-    private async Task AcceptLoopAsync(CancellationToken ct)
+    private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
-                client = await _listener!.AcceptTcpClientAsync(ct);
+                client = await listener.AcceptTcpClientAsync(ct);
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
             catch (SocketException) { break; }
             catch { break; }
 
+            lock (_clientsLock)
+                _clients.Add(client);
+
             _ = Task.Run(async () =>
             {
-                try { await HandleClientAsync(client); }
+                try { await HandleClientAsync(client, ct); }
                 catch { }
-                finally { client.Dispose(); }
+                finally
+                {
+                    lock (_clientsLock)
+                        _clients.Remove(client);
+                    try { client.Dispose(); } catch { }
+                }
             }, CancellationToken.None);
         }
     }
 
-    private async Task HandleClientAsync(TcpClient client)
+    private async Task HandleClientAsync(TcpClient client, CancellationToken serverToken)
     {
         using var stream = client.GetStream();
-        stream.ReadTimeout = 5000;
-        stream.WriteTimeout = 5000;
+
+        // 请求读取阶段整体限时 10 秒（WriteAsync/ReadAsync 不认 NetworkStream 的 ReadTimeout）
+        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+        readCts.CancelAfter(ReadTimeout);
 
         // 读取请求头（直到空行），限制大小
         var headerBuf = new byte[8192];
@@ -109,7 +161,7 @@ public sealed class CliServer : IDisposable
         while (total < headerBuf.Length)
         {
             var previousTotal = total;
-            var n = await stream.ReadAsync(headerBuf.AsMemory(total, headerBuf.Length - total));
+            var n = await stream.ReadAsync(headerBuf.AsMemory(total, headerBuf.Length - total), readCts.Token);
             if (n <= 0) return;
             total += n;
             // 查找 \r\n\r\n
@@ -124,37 +176,81 @@ public sealed class CliServer : IDisposable
             }
             if (headerEnd >= 0) break;
         }
-        if (headerEnd < 0) return;
+        if (headerEnd < 0)
+        {
+            await WriteResponseAsync(stream, 431,
+                Json(new { ok = false, error = "请求头超过 8 KiB 限制或未正确结束" }), "", serverToken);
+            return;
+        }
 
         var headerText = Encoding.ASCII.GetString(headerBuf, 0, headerEnd);
         var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length == 0) return;
         var requestLine = lines[0].Split(' ');
-        if (requestLine.Length < 2) return;
+        if (requestLine.Length < 3 || !requestLine[2].StartsWith("HTTP/", StringComparison.Ordinal))
+        {
+            await WriteResponseAsync(stream, 400,
+                Json(new { ok = false, error = "无效的请求行" }), "", serverToken);
+            return;
+        }
         var method = requestLine[0].ToUpperInvariant();
         var target = requestLine[1];
 
-        // 解析 Content-Length
+        // 解析 Content-Length / Host / Content-Type
         var contentLength = 0;
+        var hasContentLength = false;
+        string? host = null;
+        string? contentType = null;
         foreach (var line in lines.Skip(1))
         {
             var idx = line.IndexOf(':');
             if (idx <= 0) continue;
             var name = line[..idx].Trim();
             var value = line[(idx + 1)..].Trim();
-            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) &&
-                (!int.TryParse(value, out contentLength) || contentLength < 0))
+            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
             {
-                await WriteResponseAsync(stream, 400,
-                    Json(new { ok = false, error = "无效的 Content-Length" }), allowCors: true);
-                return;
+                if (hasContentLength)
+                {
+                    await WriteResponseAsync(stream, 400,
+                        Json(new { ok = false, error = "重复的 Content-Length" }), "", serverToken);
+                    return;
+                }
+                hasContentLength = true;
+                if (!int.TryParse(value, out contentLength) || contentLength < 0)
+                {
+                    await WriteResponseAsync(stream, 400,
+                        Json(new { ok = false, error = "无效的 Content-Length" }), "", serverToken);
+                    return;
+                }
             }
+            else if (name.Equals("Host", StringComparison.OrdinalIgnoreCase))
+            {
+                host = value;
+            }
+            else if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+            {
+                contentType = value;
+            }
+        }
+
+        if (!IsAllowedHost(host))
+        {
+            await WriteResponseAsync(stream, 403,
+                Json(new { ok = false, error = "Host 不被允许（仅限 127.0.0.1 / localhost）" }), "", serverToken);
+            return;
         }
 
         if (contentLength > 1024 * 1024)
         {
             await WriteResponseAsync(stream, 413,
-                Json(new { ok = false, error = "请求体不能超过 1 MiB" }), allowCors: true);
+                Json(new { ok = false, error = "请求体不能超过 1 MiB" }), "", serverToken);
+            return;
+        }
+
+        if (method == "POST" && contentLength > 0 && !IsJsonContentType(contentType))
+        {
+            await WriteResponseAsync(stream, 415,
+                Json(new { ok = false, error = "Content-Type 必须是 application/json" }), "", serverToken);
             return;
         }
 
@@ -174,34 +270,39 @@ public sealed class CliServer : IDisposable
             }
             while (read < contentLength)
             {
-                var n = await stream.ReadAsync(body.AsMemory(read, contentLength - read));
+                var n = await stream.ReadAsync(body.AsMemory(read, contentLength - read), readCts.Token);
                 if (n <= 0) break;
                 read += n;
             }
             if (read != contentLength)
             {
                 await WriteResponseAsync(stream, 400,
-                    Json(new { ok = false, error = "请求体不完整" }), allowCors: true);
+                    Json(new { ok = false, error = "请求体不完整" }), "", serverToken);
                 return;
             }
         }
 
-        // CORS 预检
-        if (method == "OPTIONS")
+        var path = target.Split('?')[0];
+
+        // 方法校验：已知路径只接受规定方法（含 OPTIONS 预检 → 405，不提供 CORS）
+        if (AllowedMethods.TryGetValue(path, out var allowed) &&
+            !allowed.Contains(method, StringComparer.Ordinal))
         {
-            await WriteResponseAsync(stream, 204, "", allowCors: true);
+            await WriteResponseAsync(stream, 405,
+                Json(new { ok = false, error = $"方法不允许: {method} {path}" }),
+                $"Allow: {string.Join(", ", allowed)}\r\n", serverToken);
             return;
         }
 
         // SSE 长连接：实时推送串口数据。不能占串行 gate，否则挂一个流会把其他请求全堵死
-        if (method == "GET" && target.Split('?')[0] == "/api/stream")
+        if (path == "/api/stream")
         {
-            await HandleSseAsync(stream, target);
+            await HandleSseAsync(stream, target, serverToken);
             return;
         }
 
         // 串行处理，避免并发操作同一串口
-        await _gate.WaitAsync();
+        await _gate.WaitAsync(serverToken);
         string payload;
         int statusCode;
         try
@@ -210,7 +311,7 @@ public sealed class CliServer : IDisposable
         }
         catch (Exception ex)
         {
-            statusCode = 400;
+            statusCode = 500;
             payload = Json(new { ok = false, error = ex.Message });
         }
         finally
@@ -218,30 +319,73 @@ public sealed class CliServer : IDisposable
             _gate.Release();
         }
 
-        await WriteResponseAsync(stream, statusCode, payload, allowCors: true);
+        await WriteResponseAsync(stream, statusCode, payload, "", serverToken);
+    }
+
+    /// <summary>仅接受 127.0.0.1 / localhost / ::1（带可选端口）；缺失 Host 的本地客户端放行</summary>
+    private static bool IsAllowedHost(string? host)
+    {
+        if (string.IsNullOrEmpty(host)) return true;
+        var h = host.Trim();
+        string hostOnly;
+        if (h.StartsWith('['))
+        {
+            var end = h.IndexOf(']');
+            if (end < 0) return false;
+            hostOnly = h[1..end];
+        }
+        else
+        {
+            var colon = h.LastIndexOf(':');
+            hostOnly = colon >= 0 ? h[..colon] : h;
+        }
+        return hostOnly.Equals("127.0.0.1", StringComparison.Ordinal) ||
+               hostOnly.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+               hostOnly.Equals("::1", StringComparison.Ordinal);
+    }
+
+    private static bool IsJsonContentType(string? contentType)
+    {
+        if (string.IsNullOrEmpty(contentType)) return false;
+        var semi = contentType.IndexOf(';');
+        var mediaType = (semi >= 0 ? contentType[..semi] : contentType).Trim();
+        return mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
     /// SSE 端点：订阅串口接收事件，实时推送 text/event-stream。
+    /// 文本模式下每个连接维护独立增量 Decoder，跨包的多字节字符自动合并；
     /// 客户端断开或服务停止时自动清理订阅。
     /// </summary>
-    private async Task HandleSseAsync(NetworkStream stream, string target)
+    private async Task HandleSseAsync(NetworkStream stream, string target, CancellationToken ct)
     {
         var query = target.Contains('?') ? target[(target.IndexOf('?') + 1)..] : "";
         var format = GetQueryValue(query, "format");
         if (format is not ("hex" or "text")) format = "hex";
-        var encoding = GetQueryValue(query, "encoding");
+        var encodingName = GetQueryValue(query, "encoding");
+
+        SerialTextCodec? decoder = null;
+        if (format == "text")
+        {
+            var encoding = SerialTextCodec.Resolve(encodingName);
+            if (encoding == null)
+            {
+                await WriteResponseAsync(stream, 400,
+                    Json(new { ok = false, error = $"未知 encoding: {encodingName}" }), "", ct);
+                return;
+            }
+            decoder = new SerialTextCodec(encoding);
+        }
 
         // 响应头：text/event-stream，长连接，不写 Content-Length（客户端按帧解析）
         var header = new StringBuilder()
             .Append("HTTP/1.1 200 OK\r\n")
             .Append("Content-Type: text/event-stream; charset=utf-8\r\n")
             .Append("Cache-Control: no-cache\r\n")
-            .Append("Access-Control-Allow-Origin: *\r\n")
             .Append("Connection: keep-alive\r\n")
             .Append("\r\n");
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(header.ToString()));
-        await stream.FlushAsync();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(header.ToString()), ct);
+        await stream.FlushAsync(ct);
 
         // 数据管道：串口事件 → Channel → 推送；客户端断开时退订
         var channel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(256)
@@ -254,22 +398,46 @@ public sealed class CliServer : IDisposable
         _service.DataReceivedBlock += OnRx;
         try
         {
-            var ct = _cts?.Token ?? CancellationToken.None;
             while (!ct.IsCancellationRequested)
             {
                 // 等数据或心跳超时（15s），无数据时发注释帧保活
-                var dataTask = channel.Reader.WaitToReadAsync(ct).AsTask();
-                var heartbeat = Task.Delay(TimeSpan.FromSeconds(15), ct);
-                var done = await Task.WhenAny(dataTask, heartbeat);
+                bool hasData;
+                using (var waitCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    waitCts.CancelAfter(TimeSpan.FromSeconds(15));
+                    try
+                    {
+                        hasData = await channel.Reader.WaitToReadAsync(waitCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        hasData = false; // 心跳超时
+                    }
+                }
                 if (ct.IsCancellationRequested) break;
 
-                if (done == dataTask && dataTask.IsCompletedSuccessfully && dataTask.Result)
+                if (hasData)
                 {
                     while (channel.Reader.TryRead(out var chunk))
-                        await WriteSseEventAsync(stream, "data", BuildSsePayload(chunk, format, encoding));
-                    continue;
+                    {
+                        string data;
+                        if (format == "text")
+                        {
+                            data = decoder!.Decode(chunk);
+                            if (data.Length == 0) continue; // 字符还没凑齐，等后续字节
+                        }
+                        else
+                        {
+                            data = SerialHex.Format(chunk);
+                        }
+                        await WriteSseEventAsync(stream, "data",
+                            Json(new { bytes = chunk.Length, format, data }), ct);
+                    }
                 }
-                await WriteSseCommentAsync(stream, "ping");
+                else
+                {
+                    await WriteSseCommentAsync(stream, "ping", ct);
+                }
             }
         }
         catch (IOException) { /* 客户端断开 */ }
@@ -281,28 +449,20 @@ public sealed class CliServer : IDisposable
         }
     }
 
-    private string BuildSsePayload(byte[] chunk, string format, string encoding)
-    {
-        var data = format == "text"
-            ? SerialPortCliService.BytesToText(chunk, encoding)
-            : SerialPortCliService.BytesToHex(chunk);
-        return Json(new { bytes = chunk.Length, format, data });
-    }
-
-    private static async Task WriteSseEventAsync(NetworkStream stream, string evt, string data)
+    private static async Task WriteSseEventAsync(NetworkStream stream, string evt, string data, CancellationToken ct)
     {
         var frame = new StringBuilder()
             .Append("event: ").Append(evt).Append("\r\n")
             .Append("data: ").Append(data).Append("\r\n")
             .Append("\r\n");
-        await stream.WriteAsync(Encoding.UTF8.GetBytes(frame.ToString()));
-        await stream.FlushAsync();
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(frame.ToString()), ct);
+        await stream.FlushAsync(ct);
     }
 
-    private static async Task WriteSseCommentAsync(NetworkStream stream, string comment)
+    private static async Task WriteSseCommentAsync(NetworkStream stream, string comment, CancellationToken ct)
     {
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(": " + comment + "\r\n\r\n"));
-        await stream.FlushAsync();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(": " + comment + "\r\n\r\n"), ct);
+        await stream.FlushAsync(ct);
     }
 
     private (int Code, string Payload) Route(string method, string target, byte[]? body)
@@ -356,13 +516,20 @@ public sealed class CliServer : IDisposable
                 var d = ParseBody(body);
                 var data = GetString(d, "data") ?? "";
                 var mode = (GetString(d, "mode") ?? "hex").ToLowerInvariant();
-                var encoding = GetString(d, "encoding");
+                var encodingName = GetString(d, "encoding");
 
                 byte[] bytes;
                 if (mode == "text")
-                    bytes = SerialPortCliService.TextToBytes(data, encoding ?? "");
+                {
+                    var encoding = SerialTextCodec.Resolve(encodingName);
+                    if (encoding == null)
+                        return (400, Json(new { ok = false, error = $"未知 encoding: {encodingName}" }));
+                    bytes = new SerialTextCodec(encoding).Encode(data);
+                }
                 else
-                    bytes = SerialPortCliService.HexToBytes(data);
+                {
+                    bytes = SerialHex.Parse(data);
+                }
 
                 var error = _service.Send(bytes);
                 if (error.Length > 0)
@@ -370,17 +537,31 @@ public sealed class CliServer : IDisposable
                 return (200, Json(new { ok = true, bytes = bytes.Length }));
             }
 
-            case "/api/read":
+            case "/api/read" when method == "GET":
             {
-                var received = _service.DrainReceived();
+                var rx = _service.DrainReceived();
                 var format = GetQueryValue(query, "format");
                 if (format is not ("hex" or "text")) format = "hex";
                 string data;
                 if (format == "text")
-                    data = SerialPortCliService.BytesToText(received, GetQueryValue(query, "encoding"));
+                {
+                    var encodingName = GetQueryValue(query, "encoding");
+                    var encoding = SerialTextCodec.Resolve(encodingName);
+                    if (encoding == null)
+                        return (400, Json(new { ok = false, error = $"未知 encoding: {encodingName}" }));
+                    data = encoding.GetString(rx.Data);
+                }
                 else
-                    data = SerialPortCliService.BytesToHex(received);
-                return (200, Json(new { bytes = received.Length, format, data }));
+                {
+                    data = SerialHex.Format(rx.Data);
+                }
+                return (200, Json(new
+                {
+                    bytes = rx.Data.Length,
+                    dropped = rx.DroppedBytes,
+                    format,
+                    data
+                }));
             }
 
             default:
@@ -433,7 +614,8 @@ public sealed class CliServer : IDisposable
         return "";
     }
 
-    private static async Task WriteResponseAsync(NetworkStream stream, int status, string body, bool allowCors)
+    private static async Task WriteResponseAsync(NetworkStream stream, int status, string body,
+        string extraHeaders, CancellationToken ct)
     {
         var bodyBytes = Encoding.UTF8.GetBytes(body);
         var header = new StringBuilder()
@@ -441,17 +623,15 @@ public sealed class CliServer : IDisposable
             .Append("Content-Type: application/json; charset=utf-8\r\n")
             .Append("Content-Length: ").Append(bodyBytes.Length).Append("\r\n")
             .Append("Connection: close\r\n");
-        if (allowCors)
-            header.Append("Access-Control-Allow-Origin: *\r\n")
-                  .Append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
-                  .Append("Access-Control-Allow-Headers: Content-Type\r\n");
+        if (!string.IsNullOrEmpty(extraHeaders))
+            header.Append(extraHeaders);
         header.Append("\r\n");
 
         var headerBytes = Encoding.ASCII.GetBytes(header.ToString());
-        await stream.WriteAsync(headerBytes);
+        await stream.WriteAsync(headerBytes, ct);
         if (bodyBytes.Length > 0)
-            await stream.WriteAsync(bodyBytes);
-        await stream.FlushAsync();
+            await stream.WriteAsync(bodyBytes, ct);
+        await stream.FlushAsync(ct);
     }
 
     private static string StatusText(int code) => code switch
@@ -459,8 +639,12 @@ public sealed class CliServer : IDisposable
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
-        413 => "Content Too Large",
+        403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
+        431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         _ => "OK"
     };

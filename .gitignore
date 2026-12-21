@@ -48,6 +48,10 @@ installer/Output/
 
 # Visual Studio (machine-local, NOT shared)
 .vs/
+*.user
+
+# Application crash log
+crash.log
 
 # Windows reserved names
 nul

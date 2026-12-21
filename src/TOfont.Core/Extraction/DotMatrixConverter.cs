@@ -88,9 +88,11 @@ public static class DotMatrixConverter
                 srcY = rowBlock * 8 + rowInBlock;
             }
 
-            // 块对齐后超出图像边界的位按 0 补齐（不参与阴码反转，保证字节流长度固定）
+            // 块对齐后超出图像边界的位按背景值补齐（阳码背景为 0，阴码背景为 1），
+            // 保证字节流长度固定且阴码下不会在行尾/列尾多出亮点。
             if (srcX >= width || srcY >= height)
             {
+                if (!litIs1) SetResultBit(result, bitIndex, msbFirst);
                 bitIndex++;
                 continue;
             }
@@ -112,15 +114,26 @@ public static class DotMatrixConverter
             }
 
             // 写入结果
-            var dstByteIndex = bitIndex / 8;
-            var dstBitOffset = msbFirst ? (7 - (bitIndex % 8)) : (bitIndex % 8);
-
-            if (dstByteIndex < result.Length)
-                result[dstByteIndex] |= (byte)(1 << dstBitOffset);
-
+            SetResultBit(result, bitIndex, msbFirst);
             bitIndex++;
         }
 
+        // 紧凑模式（RowMajor/ColumnMajor）末尾字节的未用位同样填背景值
+        if (!litIs1)
+        {
+            for (var b = totalBits; b < totalBytes * 8; b++)
+                SetResultBit(result, b, msbFirst);
+        }
+
         return result;
+    }
+
+    private static void SetResultBit(byte[] result, int bitIndex, bool msbFirst)
+    {
+        var dstByteIndex = bitIndex / 8;
+        var dstBitOffset = msbFirst ? 7 - (bitIndex % 8) : bitIndex % 8;
+
+        if (dstByteIndex < result.Length)
+            result[dstByteIndex] |= (byte)(1 << dstBitOffset);
     }
 }

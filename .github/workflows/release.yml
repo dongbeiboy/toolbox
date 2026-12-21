@@ -30,15 +30,17 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      - name: Update version from tag
+      - name: Validate tag
         run: |
-          $version = "${{ github.ref_name }}" -replace "^v", ""
-          $csproj = "src/TOfont.WinUI/TOfont.WinUI.csproj"
-          (Get-Content $csproj) -replace '<Version>.*</Version>', "<Version>$version</Version>" | Set-Content $csproj
-          echo "Version updated to: $version"
+          if ("${{ github.ref_name }}" -notmatch '^v\d+\.\d+\.\d+$') {
+            Write-Error "Tag must match vMAJOR.MINOR.PATCH, got: ${{ github.ref_name }}"
+            exit 1
+          }
 
       - name: Publish
-        run: dotnet publish src/TOfont.WinUI/TOfont.WinUI.csproj -c Release -r win-x64 --self-contained ${{ matrix.mode.self_contained }} -p:DebugType=None -p:DebugSymbols=false -o ${{ matrix.mode.out }}
+        run: |
+          $version = "${{ github.ref_name }}" -replace "^v", ""
+          dotnet publish src/TOfont.WinUI/TOfont.WinUI.csproj -c Release -r win-x64 --self-contained ${{ matrix.mode.self_contained }} -p:Version=$version -p:DebugType=None -p:DebugSymbols=false -o ${{ matrix.mode.out }}
 
       - name: Clean unnecessary files
         run: |

@@ -17,7 +17,7 @@
         <!-- 标题 -->
         <StackPanel Spacing="4" Margin="0,0,0,16">
             <TextBlock Text="逻辑分析仪 (DLA-16)" FontSize="28" FontWeight="Bold" />
-            <TextBlock Text="通过 MCP 连接 FNIRSI DLA-16 逻辑分析仪，采集并查看 16 通道高低电平统计。"
+            <TextBlock Text="通过 MCP 连接 FNIRSI DLA-16 逻辑分析仪，采集单通道电平统计并导出 CSV/VCD。"
                 FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 
@@ -42,7 +42,7 @@
                             </StackPanel>
                             <TextBlock x:Name="ServerInfoText" FontSize="12"
                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                Text="dla-16" />
+                                Text="dla-16" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
                             VerticalAlignment="Center">
@@ -83,18 +83,18 @@
                                 Checked="OnAutoRefreshToggled" Unchecked="OnAutoRefreshToggled" />
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="12">
-                            <ComboBox x:Name="RateCombo" Header="采样率" MinWidth="150"
+                            <ComboBox x:Name="RateCombo" Header="采样率" MinWidth="140"
                                 SelectionChanged="OnCaptureParamChanged">
-                                <ComboBoxItem Content="100 MHz" Tag="100000000" IsSelected="True" />
+                                <ComboBoxItem Content="100 MHz" Tag="100000000" />
                                 <ComboBoxItem Content="50 MHz" Tag="50000000" />
                                 <ComboBoxItem Content="25 MHz" Tag="25000000" />
-                                <ComboBoxItem Content="10 MHz" Tag="10000000" />
+                                <ComboBoxItem Content="10 MHz" Tag="10000000" IsSelected="True" />
                                 <ComboBoxItem Content="5 MHz" Tag="5000000" />
                                 <ComboBoxItem Content="1 MHz" Tag="1000000" />
                                 <ComboBoxItem Content="500 kHz" Tag="500000" />
                                 <ComboBoxItem Content="100 kHz" Tag="100000" />
                             </ComboBox>
-                            <ComboBox x:Name="TimeCombo" Header="采集时长" MinWidth="150"
+                            <ComboBox x:Name="TimeCombo" Header="采集时长" MinWidth="130"
                                 SelectionChanged="OnCaptureParamChanged">
                                 <ComboBoxItem Content="100 µs" Tag="100" />
                                 <ComboBoxItem Content="200 µs" Tag="200" />
@@ -104,12 +104,37 @@
                                 <ComboBoxItem Content="5 ms" Tag="5000" />
                                 <ComboBoxItem Content="10 ms" Tag="10000" />
                             </ComboBox>
+                            <ComboBox x:Name="ChannelCombo" Header="通道" MinWidth="100"
+                                SelectionChanged="OnCaptureParamChanged">
+                                <ComboBoxItem Content="CH0" Tag="0" IsSelected="True" />
+                                <ComboBoxItem Content="CH1" Tag="1" />
+                                <ComboBoxItem Content="CH2" Tag="2" />
+                                <ComboBoxItem Content="CH3" Tag="3" />
+                                <ComboBoxItem Content="CH4" Tag="4" />
+                                <ComboBoxItem Content="CH5" Tag="5" />
+                                <ComboBoxItem Content="CH6" Tag="6" />
+                                <ComboBoxItem Content="CH7" Tag="7" />
+                                <ComboBoxItem Content="CH8" Tag="8" />
+                                <ComboBoxItem Content="CH9" Tag="9" />
+                                <ComboBoxItem Content="CH10" Tag="10" />
+                                <ComboBoxItem Content="CH11" Tag="11" />
+                                <ComboBoxItem Content="CH12" Tag="12" />
+                                <ComboBoxItem Content="CH13" Tag="13" />
+                                <ComboBoxItem Content="CH14" Tag="14" />
+                                <ComboBoxItem Content="CH15" Tag="15" />
+                            </ComboBox>
                             <Button x:Name="CaptureBtn" Content="采集" Click="OnCapture"
                                 Style="{StaticResource AccentButtonStyle}" IsEnabled="False"
                                 VerticalAlignment="Bottom" />
                         </StackPanel>
                         <TextBlock x:Name="CaptureInfoText" FontSize="12"
-                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ExportCsvBtn" Content="导出 CSV" Click="OnExportCsv"
+                                IsEnabled="False" />
+                            <Button x:Name="ExportVcdBtn" Content="导出 VCD" Click="OnExportVcd"
+                                IsEnabled="False" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -121,7 +146,7 @@
                         <TextBlock Text="通道统计" FontWeight="SemiBold" FontSize="14" />
                         <TextBlock x:Name="ChannelsEmptyHint" FontSize="12"
                             Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                            Text="点击「采集」后，16 通道高低电平占比将显示在这里。" />
+                            Text="点击「采集」后，通道高低电平占比将显示在这里。" />
 
                         <!-- 图例 -->
                         <StackPanel x:Name="LegendPanel" Orientation="Horizontal" Spacing="16"
@@ -136,7 +161,7 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- 16 通道条形图 -->
+                        <!-- 通道条形图 -->
                         <ItemsControl x:Name="ChannelsList" Visibility="Collapsed">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

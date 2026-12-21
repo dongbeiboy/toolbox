@@ -188,7 +188,7 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
 
-                    <TextBlock Text="嵌入式点阵字模提取工具，支持 OLED / LCD 屏幕字库生成。"
+                    <TextBlock Text="嵌入式字模提取与串口 / 逻辑分析仪桌面工具箱，支持 OLED / LCD 屏幕字库生成与硬件调试。"
                         FontSize="14" TextWrapping="Wrap" />
 
                     <StackPanel Spacing="8">
@@ -200,14 +200,16 @@
                             <Run Text="• " /><Run Text="字体库 — 从 PTL 字符列表批量生成完整字库" /><LineBreak />
                             <Run Text="• " /><Run Text="字库导入 — 导入已有二进制字库进行查看和再导出" /><LineBreak />
                             <Run Text="• " /><Run Text="4 种扫描模式，高位/低位在前，阴码/阳码切换" /><LineBreak />
-                            <Run Text="• " /><Run Text="输出 C51 / ANSI C 格式字节数组" />
+                            <Run Text="• " /><Run Text="输出 C51 / ANSI C 格式字节数组" /><LineBreak />
+                            <Run Text="• " /><Run Text="串口助手 — 调试助手 / Shell 终端，支持多编码收发与本地 CLI HTTP/SSE 服务" /><LineBreak />
+                            <Run Text="• " /><Run Text="MCP 管理 — 管理 stdio MCP Server 配置、启停并调用其工具" /><LineBreak />
+                            <Run Text="• " /><Run Text="逻辑分析仪 — 通过 MCP 连接 FNIRSI DLA-16，采集单通道电平并导出 CSV/VCD" />
                         </TextBlock>
                     </StackPanel>
 
                     <StackPanel Spacing="8" Margin="0,16,0,0">
                         <TextBlock Text="仓库地址" FontSize="16" FontWeight="SemiBold" />
-                        <HyperlinkButton NavigateUri="https://github.com/dongbeiboy/fonthelper"
-                            Content="github.com/dongbeiboy/fonthelper"
+                        <HyperlinkButton x:Name="AboutLink" Content="github.com/dongbeiboy/toolbox"
                             FontSize="13" Padding="0" />
                     </StackPanel>
 

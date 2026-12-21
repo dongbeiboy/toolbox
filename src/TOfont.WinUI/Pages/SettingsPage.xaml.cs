@@ -3,12 +3,19 @@ using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Net.Http;
 using System.Text.Json;
+using TOfont.WinUI.Services;
 
 namespace TOfont.WinUI.Pages;
 
 public sealed partial class SettingsPage : Page
 {
+    private const string RepoSlug = "dongbeiboy/toolbox";
+    private static readonly string LatestReleaseUrl =
+        $"https://api.github.com/repos/{RepoSlug}/releases/latest";
+    private static readonly string RepoUrl = $"https://github.com/{RepoSlug}";
+
     private bool _loaded;
+    private bool _updatingCliPort;
 
     public SettingsPage()
     {
@@ -23,7 +30,16 @@ public sealed partial class SettingsPage : Page
         CliToggle.IsOn = AppSettings.CliEnabled;
         CliPortBox.Value = AppSettings.CliPort;
         CliPortBox.IsEnabled = !AppSettings.CliEnabled;
+        CliRandomPortBtn.IsEnabled = !AppSettings.CliEnabled;
+        if (App.CliStartupError is { Length: > 0 } startupError)
+        {
+            CliErrorText.Text = $"启动失败: {startupError}";
+            CliErrorText.Visibility = Visibility.Visible;
+        }
         UpdateCliStatus();
+
+        AboutLink.NavigateUri = new Uri(RepoUrl);
+        AboutLink.Content = $"github.com/{RepoSlug}";
 
         var ver = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
         var versionString = ver != null ? $"版本 v{ver.Major}.{ver.Minor}.{ver.Build}" : "";
@@ -52,6 +68,7 @@ public sealed partial class SettingsPage : Page
         AppSettings.LitIs1 = LitIs1Chk.IsChecked == true;
         AppSettings.UseHex = UseHexChk.IsChecked == true;
         AppSettings.ShellAutoScroll = AutoScrollChk.IsChecked == true;
+        SettingsStore.RequestSave();
     }
 
     // ========== CLI 服务 ==========
@@ -59,9 +76,10 @@ public sealed partial class SettingsPage : Page
     private void OnCliToggled(object sender, RoutedEventArgs e)
     {
         if (!_loaded) return;
-        AppSettings.CliEnabled = CliToggle.IsOn;
-        CliPortBox.IsEnabled = !CliToggle.IsOn;
+        App.ClearCliStartupError();
         CliErrorText.Visibility = Visibility.Collapsed;
+        AppSettings.CliEnabled = CliToggle.IsOn;
+        SetCliPortInputsEnabled(!CliToggle.IsOn);
 
         if (CliToggle.IsOn)
         {
@@ -70,10 +88,11 @@ public sealed partial class SettingsPage : Page
             {
                 AppSettings.CliEnabled = false;
                 CliToggle.IsOn = false;
-                CliPortBox.IsEnabled = true;
+                SetCliPortInputsEnabled(true);
                 CliErrorText.Text = $"启动失败: {error}";
                 CliErrorText.Visibility = Visibility.Visible;
                 UpdateCliStatus();
+                SettingsStore.RequestSave();
                 return;
             }
         }
@@ -82,23 +101,62 @@ public sealed partial class SettingsPage : Page
             App.StopCliServer();
         }
         UpdateCliStatus();
+        SettingsStore.RequestSave();
+    }
+
+    private void SetCliPortInputsEnabled(bool enabled)
+    {
+        CliPortBox.IsEnabled = enabled;
+        CliRandomPortBtn.IsEnabled = enabled;
     }
 
     private void OnCliPortChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
-        if (!_loaded || double.IsNaN(args.NewValue)) return;
-        AppSettings.CliPort = (int)args.NewValue;
+        if (!_loaded || _updatingCliPort || double.IsNaN(args.NewValue)) return;
+        var raw = args.NewValue;
+        var rounded = Math.Round(raw);
+        if (rounded < 1024 || rounded > 65535 || Math.Abs(raw - rounded) > 1e-9)
+        {
+            // 非 1024~65535 的整数：回退显示到当前有效端口
+            _updatingCliPort = true;
+            CliPortBox.Value = AppSettings.CliPort;
+            _updatingCliPort = false;
+            return;
+        }
+        AppSettings.CliPort = (int)rounded;
+        SettingsStore.RequestSave();
     }
 
-    /// <summary>随机生成一个空闲端口填入端口框（1024~65535）。</summary>
+    /// <summary>随机探测一个本机空闲端口填入端口框（1024~65535）。</summary>
     private void OnCliRandomPort(object sender, RoutedEventArgs e)
     {
-        if (CliPortBox == null) return;
-        var port = Random.Shared.Next(1024, 65536);
+        if (CliPortBox == null || AppSettings.CliEnabled) return;
+        var port = FindFreePort();
         CliPortBox.Value = port;
-        // Value 变化会触发 OnCliPortChanged 同步到 AppSettings；若恰巧相同则手动补一次
         if (AppSettings.CliPort != port)
+        {
             AppSettings.CliPort = port;
+            SettingsStore.RequestSave();
+        }
+    }
+
+    private static int FindFreePort()
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            try
+            {
+                using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                listener.Start();
+                var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+                if (port is >= 1024 and <= 65535)
+                    return port;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+            }
+        }
+        return Random.Shared.Next(1024, 65536);
     }
 
     private void UpdateCliStatus()
@@ -131,8 +189,7 @@ public sealed partial class SettingsPage : Page
             http.DefaultRequestHeaders.Accept.Add(
                 new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
 
-            var json = await http.GetStringAsync(
-                "https://api.github.com/repos/dongbeiboy/fonthelper/releases/latest");
+            var json = await http.GetStringAsync(LatestReleaseUrl);
 
             string tag = "", url = "";
             using (var doc = JsonDocument.Parse(json))

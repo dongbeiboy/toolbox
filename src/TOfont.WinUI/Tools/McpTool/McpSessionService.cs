@@ -20,17 +20,19 @@ public enum McpSessionState
 
 /// <summary>
 /// 单个 MCP Server 会话管理 — 负责进程启动/停止、连接握手、工具列表、工具调用与日志捕获。
+/// Start/Stop/Dispose 经 SemaphoreSlim 串行化；任何失败/取消路径都会释放已创建的 transport。
 /// </summary>
 public class McpSessionService : IAsyncDisposable
 {
     private readonly McpServerConfig _config;
-    private readonly object _lock = new();
-    private StdioClientTransport? _transport;
+    private readonly SemaphoreSlim _opLock = new(1, 1);
+    private ITransport? _transport;
     private McpClient? _client;
     private CancellationTokenSource? _cts;
+    private volatile McpSessionState _state = McpSessionState.Stopped;
 
     /// <summary>当前会话状态</summary>
-    public McpSessionState State { get; private set; } = McpSessionState.Stopped;
+    public McpSessionState State => _state;
 
     /// <summary>最近一次错误信息（Failed 状态时非空）</summary>
     public string? LastError { get; private set; }
@@ -53,101 +55,131 @@ public class McpSessionService : IAsyncDisposable
     }
 
     /// <summary>是否已连接</summary>
-    public bool IsRunning => State == McpSessionState.Running;
+    public bool IsRunning => _state == McpSessionState.Running;
 
     /// <summary>
     /// 启动进程并完成 MCP 握手连接。
+    /// 取消（调用方 ct 或 StopAsync）时清理资源并抛出 <see cref="OperationCanceledException"/>。
     /// </summary>
-    public async Task<bool> StartAsync()
+    public async Task<bool> StartAsync(CancellationToken ct = default)
     {
-        lock (_lock)
-        {
-            if (State is McpSessionState.Starting or McpSessionState.Running)
-                return false;
-            State = McpSessionState.Starting;
-            LastError = null;
-            ServerInfoText = null;
-            _cts = new CancellationTokenSource();
-        }
-        FireStateChanged();
-
+        await _opLock.WaitAsync(ct);
         try
         {
-            var options = new StdioClientTransportOptions
-            {
-                Name = _config.Name,
-                Command = _config.Command,
-                Arguments = _config.Args.ToArray(),
-                WorkingDirectory = string.IsNullOrWhiteSpace(_config.WorkingDirectory)
-                    ? null
-                    : _config.WorkingDirectory,
-                EnvironmentVariables = ParseEnvironment(_config.EnvironmentVariables),
-                StandardErrorLines = line => LogLine?.Invoke(line)
-            };
+            if (_state is McpSessionState.Starting or McpSessionState.Running)
+                return false;
 
-            _transport = new StdioClientTransport(options, NullLoggerFactory.Instance);
-            _client = await McpClient.CreateAsync(_transport, new McpClientOptions
+            _state = McpSessionState.Starting;
+            LastError = null;
+            ServerInfoText = null;
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _cts = linked;
+            FireStateChanged();
+
+            try
             {
-                ClientInfo = new Implementation
+                var options = new StdioClientTransportOptions
                 {
-                    Name = "tofont",
-                    Version = "1.0.0"
-                }
-            }, NullLoggerFactory.Instance, _cts.Token);
+                    Name = _config.Name,
+                    Command = _config.Command,
+                    Arguments = _config.Args.ToArray(),
+                    WorkingDirectory = string.IsNullOrWhiteSpace(_config.WorkingDirectory)
+                        ? null
+                        : _config.WorkingDirectory,
+                    EnvironmentVariables = ParseEnvironment(_config.EnvironmentVariables),
+                    StandardErrorLines = line => LogLine?.Invoke(line)
+                };
+                ValidateConfig(options.Command, options.WorkingDirectory);
 
-            var info = _client.ServerInfo;
-            ServerInfoText = info != null
-                ? $"{info.Name} v{info.Version}"
-                : _config.Name;
+                var stdioTransport = new StdioClientTransport(options, NullLoggerFactory.Instance);
+                var trackingTransport = new TrackingTransport(stdioTransport, t => _transport = t);
+                _client = await McpClient.CreateAsync(trackingTransport, new McpClientOptions
+                {
+                    ClientInfo = new Implementation
+                    {
+                        Name = "tofont",
+                        Version = "1.0.0"
+                    }
+                }, NullLoggerFactory.Instance, linked.Token);
 
-            State = McpSessionState.Running;
-            FireStateChanged();
-            return true;
+                if (linked.IsCancellationRequested)
+                    throw new OperationCanceledException(linked.Token);
+
+                var info = _client.ServerInfo;
+                ServerInfoText = info != null
+                    ? $"{info.Name} v{info.Version}"
+                    : _config.Name;
+
+                _state = McpSessionState.Running;
+                FireStateChanged();
+                return true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested || linked.IsCancellationRequested)
+            {
+                LastError = "启动已取消";
+                _state = McpSessionState.Failed;
+                FireStateChanged();
+                await DisposeClientAsync();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LastError = DescribeStartError(ex);
+                _state = McpSessionState.Failed;
+                FireStateChanged();
+                await DisposeClientAsync();
+                return false;
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            LastError = ex.Message;
-            State = McpSessionState.Failed;
-            FireStateChanged();
-            await DisposeClientAsync();
-            return false;
+            _opLock.Release();
         }
     }
 
-    /// <summary>停止进程并释放连接</summary>
+    /// <summary>停止进程并释放连接（会取消进行中的启动）</summary>
     public async Task StopAsync()
     {
-        if (State is McpSessionState.Stopped)
-            return;
+        // 先取消进行中的启动，再等启动路径释放 _opLock，避免互相等待
+        try { _cts?.Cancel(); } catch { }
 
-        _cts?.Cancel();
-        await DisposeClientAsync();
-        State = McpSessionState.Stopped;
-        ServerInfoText = null;
-        FireStateChanged();
+        await _opLock.WaitAsync();
+        try
+        {
+            if (_state == McpSessionState.Stopped)
+                return;
+
+            await DisposeClientAsync();
+            _state = McpSessionState.Stopped;
+            ServerInfoText = null;
+            FireStateChanged();
+        }
+        finally
+        {
+            _opLock.Release();
+        }
     }
 
     /// <summary>列出服务器暴露的工具</summary>
     public async Task<IList<McpClientTool>> ListToolsAsync(CancellationToken ct = default)
     {
-        if (_client == null) return Array.Empty<McpClientTool>();
-        return await _client.ListToolsAsync((RequestOptions?)null, ct);
+        var client = _client;
+        if (client == null) return Array.Empty<McpClientTool>();
+        return await client.ListToolsAsync((RequestOptions?)null, ct);
     }
 
     /// <summary>
-    /// 调用工具并返回结果。
+    /// 调用工具并返回结果文本。
     /// </summary>
-    /// <param name="toolName">工具名</param>
-    /// <param name="arguments">参数字典（可为 null）</param>
-    /// <returns>工具返回的文本内容（多个 content block 拼接）</returns>
     public async Task<string> CallToolAsync(string toolName, IReadOnlyDictionary<string, object?>? arguments, CancellationToken ct = default)
     {
-        if (_client == null)
+        var client = _client;
+        if (client == null)
             throw new InvalidOperationException("MCP 未连接，请先启动。");
 
-        var result = await _client.CallToolAsync(toolName, arguments, null, null, ct);
+        var result = await client.CallToolAsync(toolName, arguments, null, null, ct);
         if (result.IsError == true)
-            throw new McpToolException($"工具 {toolName} 返回错误", result);
+            throw new McpToolException(BuildErrorDetail(toolName, result), result);
 
         return FormatToolResult(result);
     }
@@ -180,62 +212,87 @@ public class McpSessionService : IAsyncDisposable
 
     /// <summary>
     /// 调用工具并返回结构化 JSON 结果（供 GUI 解析渲染）。
-    /// 优先解析 content 文本（完整 JSON），StructuredContent 兜底并解包 result 嵌套。
+    /// 优先解析 content 文本（完整 JSON），StructuredContent 兜底；两者都会解包 {"result": "&lt;json&gt;"} 嵌套。
     /// </summary>
-    /// <param name="toolName">工具名</param>
-    /// <param name="arguments">参数字典（可为 null）</param>
-    /// <returns>解析后的 JSON 节点；无法解析时返回 null</returns>
     public async Task<JsonNode?> CallToolStructuredAsync(string toolName,
         IReadOnlyDictionary<string, object?>? arguments, CancellationToken ct = default)
     {
-        if (_client == null)
+        var client = _client;
+        if (client == null)
             throw new InvalidOperationException("MCP 未连接，请先启动。");
 
-        var result = await _client.CallToolAsync(toolName, arguments, null, null, ct);
+        var result = await client.CallToolAsync(toolName, arguments, null, null, ct);
         if (result.IsError == true)
-            throw new McpToolException($"工具 {toolName} 返回错误", result);
+            throw new McpToolException(BuildErrorDetail(toolName, result), result);
 
         // content 文本通常是完整 JSON（服务器返回 json.dumps 字符串），优先解析。
-        // FormatToolResult 会优先展示 StructuredContent，不能用于这里的优先级判断。
-        var contentText = string.Join("\n", result.Content
-            .OfType<TextContentBlock>()
-            .Select(block => block.Text));
-        if (TryParseJson(contentText, out var node))
-            return node;
+        if (result.Content is { Count: > 0 })
+        {
+            var contentText = string.Join("\n",
+                result.Content.OfType<TextContentBlock>().Select(block => block.Text));
+            var parsed = McpJson.TryParse(contentText);
+            if (parsed != null)
+                return McpJson.Unwrap(parsed);
+        }
 
-        // 2) StructuredContent 兜底：可能是 {"result": "<json字符串>"} 嵌套格式
+        // 2) StructuredContent 兜底，同样统一解包 result 嵌套
         if (result.StructuredContent is { } sc && sc.ValueKind != JsonValueKind.Undefined)
         {
-            if (TryParseJson(sc.GetRawText(), out var scNode))
-            {
-                // 解包 {"result": "..."} 嵌套：result 值是 JSON 字符串则继续解析
-                if (scNode is JsonObject scObj && scObj["result"]?.GetValueKind() == JsonValueKind.String)
-                {
-                    var inner = scObj["result"]!.GetValue<string>();
-                    if (TryParseJson(inner, out var innerNode))
-                        return innerNode;
-                }
-                return scNode;
-            }
+            var parsed = McpJson.TryParse(sc.GetRawText());
+            if (parsed != null)
+                return McpJson.Unwrap(parsed);
         }
 
         return null;
     }
 
-    /// <summary>尝试把字符串解析为 JSON 节点</summary>
-    private static bool TryParseJson(string? text, out JsonNode? node)
+    /// <summary>拼装工具错误详情（Content 文本优先，其次是 StructuredContent 的 error/err/message）</summary>
+    private static string BuildErrorDetail(string toolName, CallToolResult result)
     {
-        node = null;
-        if (string.IsNullOrWhiteSpace(text)) return false;
-        try
+        var detail = new List<string>();
+        if (result.Content is { Count: > 0 })
         {
-            node = JsonNode.Parse(text);
-            return node != null;
+            foreach (var block in result.Content)
+            {
+                if (block is TextContentBlock text && !string.IsNullOrWhiteSpace(text.Text))
+                    detail.Add(text.Text.Trim());
+            }
         }
-        catch
+
+        if (detail.Count == 0 && result.StructuredContent is { ValueKind: JsonValueKind.Object } sc)
         {
-            return false;
+            var node = McpJson.TryParse(sc.GetRawText());
+            var error = McpJson.GetFirstString(node, "error", "err", "message");
+            if (!string.IsNullOrWhiteSpace(error))
+                detail.Add(error);
+            else
+                detail.Add(sc.ToString());
         }
+
+        var message = string.Join(" | ", detail);
+        if (message.Length > 500) message = message[..500] + "…";
+        return message.Length > 0 ? $"工具 {toolName} 返回错误: {message}" : $"工具 {toolName} 返回错误";
+    }
+
+    /// <summary>启动前校验命令与工作目录，给出比进程启动失败更明确的错误提示</summary>
+    private static void ValidateConfig(string command, string? workingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+            throw new InvalidOperationException("MCP 配置缺少启动命令（Command），请在「MCP 管理」中填写。");
+
+        var isPathLike = command.Contains('\\') || command.Contains('/') ||
+                         (command.Length >= 2 && command[1] == ':');
+        if (isPathLike && !File.Exists(command))
+            throw new InvalidOperationException($"找不到 MCP 启动命令：{command}（请在「MCP 管理」中修正配置）");
+        if (!string.IsNullOrWhiteSpace(workingDirectory) && !Directory.Exists(workingDirectory))
+            throw new InvalidOperationException($"MCP 工作目录不存在：{workingDirectory}（请在「MCP 管理」中修正配置）");
+    }
+
+    private string DescribeStartError(Exception ex)
+    {
+        if (ex is System.ComponentModel.Win32Exception)
+            return $"无法启动 MCP 进程（命令：{_config.Command}）：{ex.Message}";
+        return ex.Message;
     }
 
     /// <summary>解析 KEY=VALUE 行列表为环境变量字典</summary>
@@ -246,7 +303,7 @@ public class McpSessionService : IAsyncDisposable
         foreach (var line in lines)
         {
             var trimmed = line.Trim();
-            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#")) continue;
+            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
             var idx = trimmed.IndexOf('=');
             if (idx <= 0) continue;
             dict[trimmed[..idx].Trim()] = trimmed[(idx + 1)..].Trim();
@@ -256,23 +313,38 @@ public class McpSessionService : IAsyncDisposable
 
     private async Task DisposeClientAsync()
     {
+        var client = _client;
+        _client = null;
+        var transport = _transport;
+        _transport = null;
         try
         {
-            if (_client != null)
+            if (client != null)
             {
-                await _client.DisposeAsync();
-                _client = null;
+                try { await client.DisposeAsync(); } catch { }
             }
-            _transport = null;
-        }
-        catch
-        {
-            // 释放失败忽略
+            if (transport != null)
+            {
+                try { await transport.DisposeAsync(); } catch { }
+            }
         }
         finally
         {
-            _cts?.Dispose();
+            var cts = _cts;
             _cts = null;
+            try { cts?.Dispose(); } catch { }
+        }
+    }
+
+    private sealed class TrackingTransport(IClientTransport inner, Action<ITransport> onConnected) : IClientTransport
+    {
+        public string Name => inner.Name;
+
+        public async Task<ITransport> ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            var transport = await inner.ConnectAsync(cancellationToken);
+            onConnected(transport);
+            return transport;
         }
     }
 
@@ -285,7 +357,7 @@ public class McpSessionService : IAsyncDisposable
     private void FireStateChanged() => StateChanged?.Invoke();
 }
 
-/// <summary>MCP 工具调用失败的异常（携带原始结果便于 UI 展示）</summary>
+/// <summary>MCP 工具调用失败的异常（Message 携带截断后的错误详情，Result 保留原始结果）</summary>
 public class McpToolException : Exception
 {
     public CallToolResult Result { get; }

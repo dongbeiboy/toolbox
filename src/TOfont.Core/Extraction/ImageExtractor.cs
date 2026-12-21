@@ -19,8 +19,10 @@ public class ImageExtractor
     public DotMatrix Extract(string imagePath)
     {
         using var input = File.OpenRead(imagePath);
-        using var codec = SKCodec.Create(input);
-        using var original = SKBitmap.Decode(codec);
+        using var codec = SKCodec.Create(input)
+            ?? throw new InvalidDataException($"无法识别图片格式: {imagePath}");
+        using var original = SKBitmap.Decode(codec)
+            ?? throw new InvalidDataException($"无法解码图片: {imagePath}");
 
         SKBitmap source;
         if (CropWidth.HasValue && CropHeight.HasValue)
@@ -57,11 +59,21 @@ public class ImageExtractor
         for (var x = 0; x < width; x++)
         {
             var pixel = resized!.GetPixel(x, y);
-            var gray = pixel.Red * 0.299f + pixel.Green * 0.587f + pixel.Blue * 0.114f;
-            matrix.SetPixel(x, y, gray < Threshold);
+            matrix.SetPixel(x, y, LuminanceOverWhite(pixel) < Threshold);
         }
 
         if (CropWidth.HasValue) source.Dispose();
         return matrix;
+    }
+
+    /// <summary>按 Alpha 与白底合成后的灰度（0~255）；不透明像素等价于原 RGB 亮度</summary>
+    private static float LuminanceOverWhite(SKColor pixel)
+    {
+        var alpha = pixel.Alpha / 255f;
+        var background = 255f * (1f - alpha);
+        var r = pixel.Red * alpha + background;
+        var g = pixel.Green * alpha + background;
+        var b = pixel.Blue * alpha + background;
+        return r * 0.299f + g * 0.587f + b * 0.114f;
     }
 }

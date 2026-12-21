@@ -11,42 +11,71 @@ namespace TOfont.Core.Extraction;
 [SupportedOSPlatform("windows")]
 public class FontExtractor
 {
+    public const int MinFontSize = 1;
+    public const int MaxFontSize = 512;
+
     public int FontSize { get; set; } = 16;
     public bool Bold { get; set; }
     public bool Italic { get; set; }
 
     public GlyphInfo Extract(char character, string fontFamily)
     {
-        var bmpW = FontSize * 3;
-        var bmpH = FontSize * 3;
-        using var bitmap = new Bitmap(bmpW, bmpH, PixelFormat.Format32bppArgb);
-        using var g = Graphics.FromImage(bitmap);
-        g.Clear(Color.White);
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
-        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+        ValidateFontSize(FontSize);
+        using var context = new RenderContext(FontSize, Bold, Italic, fontFamily);
+        return ExtractCore(context, character);
+    }
 
-        using var font = new Font(fontFamily, FontSize,
-            (Bold ? FontStyle.Bold : FontStyle.Regular) |
-            (Italic ? FontStyle.Italic : FontStyle.Regular));
+    public List<GlyphInfo> ExtractRange(string characters, string fontFamily)
+    {
+        ValidateFontSize(FontSize);
+        if (characters.Length == 0)
+            return new List<GlyphInfo>();
 
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        var size = FontSize;
+        var bold = Bold;
+        var italic = Italic;
+        var result = new GlyphInfo[characters.Length];
 
-        var sf = new StringFormat
+        // 每线程复用位图/字体/像素缓冲，避免大字号批量取模反复分配
+        Parallel.For(0, characters.Length,
+            () => new RenderContext(size, bold, italic, fontFamily),
+            (i, _, context) =>
+            {
+                result[i] = ExtractCore(context, characters[i]);
+                return context;
+            },
+            context => context.Dispose());
+
+        return new List<GlyphInfo>(result);
+    }
+
+    private static void ValidateFontSize(int fontSize)
+    {
+        if (fontSize is < MinFontSize or > MaxFontSize)
+            throw new ArgumentOutOfRangeException(nameof(FontSize),
+                $"字号必须在 {MinFontSize}~{MaxFontSize} 之间。");
+    }
+
+    private static GlyphInfo ExtractCore(RenderContext context, char character)
+    {
+        var bmpW = context.Width;
+        var bmpH = context.Height;
+        var stride = context.Stride;
+        var raw = context.RawPixels;
+
+        context.Graphics.Clear(Color.White);
+        context.Graphics.DrawString(character.ToString(), context.Font, Brushes.Black, 0, 0, context.Format);
+
+        var bmpData = context.Bitmap.LockBits(
+            new Rectangle(0, 0, bmpW, bmpH), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
         {
-            Alignment = StringAlignment.Near,
-            LineAlignment = StringAlignment.Near
-        };
-
-        g.DrawString(character.ToString(), font, Brushes.Black, 0, 0, sf);
-
-        var rect = new Rectangle(0, 0, bmpW, bmpH);
-        var bmpData = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        var rawLen = bmpData.Stride * bmpH;
-        var raw = new byte[rawLen];
-        Marshal.Copy(bmpData.Scan0, raw, 0, rawLen);
-        bitmap.UnlockBits(bmpData);
-
-        var stride = bmpData.Stride;
+            Marshal.Copy(bmpData.Scan0, raw, 0, raw.Length);
+        }
+        finally
+        {
+            context.Bitmap.UnlockBits(bmpData);
+        }
 
         int left = bmpW, top = bmpH, right = 0, bottom = 0;
         var found = false;
@@ -97,13 +126,57 @@ public class FontExtractor
         };
     }
 
-    public List<GlyphInfo> ExtractRange(string characters, string fontFamily)
+    /// <summary>单线程渲染上下文 — 复用 GDI+ 对象与像素缓冲</summary>
+    private sealed class RenderContext : IDisposable
     {
-        var result = new GlyphInfo[characters.Length];
-        Parallel.For(0, characters.Length, i =>
+        public int Width { get; }
+        public int Height { get; }
+        public int Stride { get; }
+        public Bitmap Bitmap { get; }
+        public Graphics Graphics { get; }
+        public Font Font { get; }
+        public StringFormat Format { get; }
+        public byte[] RawPixels { get; }
+
+        public RenderContext(int fontSize, bool bold, bool italic, string fontFamily)
         {
-            result[i] = Extract(characters[i], fontFamily);
-        });
-        return new List<GlyphInfo>(result);
+            Width = fontSize * 3;
+            Height = fontSize * 3;
+            Stride = Width * 4;
+            RawPixels = new byte[Stride * Height];
+
+            try
+            {
+                // FontFamily 构造对未安装字体抛 ArgumentException，避免 new Font 静默回退默认字体
+                using var family = new FontFamily(fontFamily);
+            }
+            catch (ArgumentException)
+            {
+                throw new ArgumentException($"字体未安装或名称无效: {fontFamily}", nameof(fontFamily));
+            }
+
+            Bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
+            Graphics = Graphics.FromImage(Bitmap);
+            Graphics.Clear(Color.White);
+            Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
+            Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            Graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            Font = new Font(fontFamily, fontSize,
+                (bold ? FontStyle.Bold : FontStyle.Regular) |
+                (italic ? FontStyle.Italic : FontStyle.Regular));
+            Format = new StringFormat
+            {
+                Alignment = StringAlignment.Near,
+                LineAlignment = StringAlignment.Near
+            };
+        }
+
+        public void Dispose()
+        {
+            Format.Dispose();
+            Font.Dispose();
+            Graphics.Dispose();
+            Bitmap.Dispose();
+        }
     }
 }

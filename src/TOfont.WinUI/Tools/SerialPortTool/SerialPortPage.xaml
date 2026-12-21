@@ -115,7 +115,8 @@
                                 <ComboBoxItem>HEX</ComboBoxItem>
                                 <ComboBoxItem>文本</ComboBoxItem>
                             </ComboBox>
-                            <ComboBox x:Name="ReceiveCodingCombo" Header="编码" SelectedIndex="0" Width="110">
+                            <ComboBox x:Name="ReceiveCodingCombo" Header="编码" SelectedIndex="0" Width="110"
+                                SelectionChanged="OnReceiveCodingChanged">
                                 <ComboBoxItem>GBK</ComboBoxItem>
                                 <ComboBoxItem>UTF-8</ComboBoxItem>
                                 <ComboBoxItem>ASCII</ComboBoxItem>
@@ -270,7 +271,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Text="编码" FontSize="11" VerticalAlignment="Center"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ComboBox x:Name="ShellCodingCombo" SelectedIndex="0" Width="110">
+                                <ComboBox x:Name="ShellCodingCombo" SelectedIndex="0" Width="110"
+                                    SelectionChanged="OnShellCodingChanged">
                                     <ComboBoxItem>GBK</ComboBoxItem>
                                     <ComboBoxItem>UTF-8</ComboBoxItem>
                                     <ComboBoxItem>ASCII</ComboBoxItem>

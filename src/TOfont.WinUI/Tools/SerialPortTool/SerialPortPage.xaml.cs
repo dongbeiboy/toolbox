@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using System.IO.Ports;
 using System.Text;
 using System.Text.RegularExpressions;
+using TOfont.Core.Serial;
 using Windows.System;
 
 namespace TOfont.WinUI.Tools.SerialPortTool;
@@ -20,14 +21,15 @@ public sealed partial class SerialPortPage : Page
     private readonly SerialPort _serialPort = new();
     private bool _isOpen;
 
-    // 接收字节缓冲 — 多字节字符分包时暂存不完整字节，跨数据包合并
-    private readonly List<byte> _receiveBuffer = new();
-
     // 接收节流 — 高频小包先累积，定时批量刷新 UI，避免仿真模式全量重设 TextBox 卡顿
     private readonly object _rxLock = new();
     private readonly List<byte> _pendingRx = new();
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _rxTimer;
     private bool _rxTimerRunning;
+
+    // 文本解码器：跨包保持多字节字符状态（按各自所选编码），切换编码时重建
+    private SerialTextCodec _debugDecoder = CreateCodec("GBK");
+    private SerialTextCodec _shellDecoder = CreateCodec("GBK");
 
     // Shell 终端状态
     private readonly TerminalEmulator _emulator = new();
@@ -59,6 +61,9 @@ public sealed partial class SerialPortPage : Page
 
         // 断开时自动复位界面（USB 拔出等）
         _serialPort.PinChanged += OnPinChanged;
+
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
     }
 
     private void RefreshPorts()
@@ -140,16 +145,33 @@ public sealed partial class SerialPortPage : Page
         PortStatus.Text = "未连接";
         StatusBar.Text = "串口已关闭";
         SetConfigEnabled(true);
+        RefreshPorts();
     }
 
     /// <summary>
-    /// USB 拔出等引脚变化时，若串口已不可用则自动关闭复位
+    /// USB 拔出等引脚变化时，若串口已不可用（SerialPort 不会自动置 IsOpen=false）则自动关闭复位
     /// </summary>
     private void OnPinChanged(object sender, SerialPinChangedEventArgs e)
     {
-        if (_isOpen && !_serialPort.IsOpen)
-        {
+        if (_isOpen && (!_serialPort.IsOpen || !PortStillExists(_serialPort.PortName)))
             DispatcherQueue.TryEnqueue(ClosePort);
+    }
+
+    private static bool PortStillExists(string? portName)
+    {
+        if (string.IsNullOrEmpty(portName)) return false;
+        try
+        {
+            foreach (var name in SerialPort.GetPortNames())
+            {
+                if (string.Equals(name, portName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+        catch
+        {
+            return true;
         }
     }
 
@@ -187,7 +209,12 @@ public sealed partial class SerialPortPage : Page
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            DispatcherQueue.TryEnqueue(() => StatusBar.Text = $"接收失败: {ex.Message}");
+            // 设备被拔出等导致读取失败：复位串口并刷新端口列表
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_isOpen) ClosePort();
+                StatusBar.Text = $"接收失败，串口已关闭: {ex.Message}";
+            });
         }
     }
 
@@ -208,94 +235,46 @@ public sealed partial class SerialPortPage : Page
 
     private void AppendReceive(byte[] data, int count)
     {
-        if (_activeTabIndex == 1) // Shell 终端：原始字节直接解码显示
+        if (_activeTabIndex == 1) // Shell 终端：原始字节经增量解码器转文本
         {
-            var encoding = SelectedCoding(ShellCodingCombo);
-            var text = encoding.GetString(data, 0, count);
-            AppendShellOutput(text);
+            var text = _shellDecoder.Decode(data, 0, count);
+            if (text.Length > 0) AppendShellOutput(text);
         }
         else if (ReceiveModeCombo.SelectedIndex == 0) // HEX
         {
-            ReceiveBox.Text += BytesToHex(data, count);
+            ReceiveBox.Text += SerialHex.Format(data, 0, count);
         }
-        else // 文本
+        else // 文本（跨包保持多字节字符状态）
         {
-            ReceiveBox.Text += BytesToText(data, count);
+            ReceiveBox.Text += _debugDecoder.Decode(data, 0, count);
         }
         if (ReceiveBox.Text.Length > 50000)
             ReceiveBox.Text = ReceiveBox.Text[^25000..];
     }
 
-    // ========== 字节流转换（抽取自原版） ==========
+    // ========== 字节流转换 ==========
 
-    /// <summary>
-    /// 字节流转文本 — 处理多字节字符分包：不完整的字节暂存缓冲，下个数据包到达时合并解码。
-    /// 原版 GBK 按 1/2 字节、UTF-8 按 1~4 字节判定并跨包合并。
-    /// </summary>
-    private string BytesToText(byte[] bytes, int count)
+    /// <summary>读取编码下拉框当前项名称（默认 GBK）。</summary>
+    private static string SelectedCodingName(ComboBox combo) =>
+        (combo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "GBK";
+
+    private static SerialTextCodec CreateCodec(string codingName) =>
+        new(SerialTextCodec.Resolve(codingName) ?? Encoding.UTF8);
+
+    private void OnReceiveCodingChanged(object sender, SelectionChangedEventArgs e)
     {
-        _receiveBuffer.AddRange(bytes.Take(count));
-
-        var decode = new List<byte>();
-        var encoding = SelectedCoding(ReceiveCodingCombo);
-
-        while (_receiveBuffer.Count > 0)
-        {
-            var b = _receiveBuffer[0];
-            int charLen;
-
-            if (b < 0x80) charLen = 1;                       // 单字节
-            else if ((b & 0xE0) == 0xC0) charLen = 2;         // 2 字节
-            else if ((b & 0xF0) == 0xE0) charLen = 3;         // 3 字节
-            else if ((b & 0xF8) == 0xF0) charLen = 4;         // 4 字节
-            else charLen = 1;                                 // 其他按单字节
-
-            if (_receiveBuffer.Count < charLen)
-                break; // 字节不完整，等下一个数据包
-
-            decode.AddRange(_receiveBuffer.Take(charLen));
-            _receiveBuffer.RemoveRange(0, charLen);
-        }
-
-        return encoding.GetString(decode.ToArray());
+        if (sender is ComboBox combo)
+            _debugDecoder = CreateCodec(SelectedCodingName(combo));
     }
 
-    private static string BytesToHex(byte[] bytes, int count)
+    private void OnShellCodingChanged(object sender, SelectionChangedEventArgs e)
     {
-        var sb = new StringBuilder();
-        for (var i = 0; i < count; i++)
-            sb.Append(bytes[i].ToString("X2")).Append(' ');
-        return sb.ToString();
+        if (sender is ComboBox combo)
+            _shellDecoder = CreateCodec(SelectedCodingName(combo));
     }
 
-    /// <summary>根据编码下拉框选中的项名返回对应 Encoding。默认 GBK。</summary>
-    private static Encoding SelectedCoding(ComboBox combo)
-    {
-        var name = (combo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "GBK";
-        try
-        {
-            return name switch
-            {
-                "UTF-8" => Encoding.UTF8,
-                "ASCII" => Encoding.ASCII,
-                "GB2312" => Encoding.GetEncoding("gb2312"),
-                "UTF-16LE" => Encoding.Unicode,
-                "UTF-16BE" => Encoding.BigEndianUnicode,
-                "Big5" => Encoding.GetEncoding("big5"),
-                _ => Encoding.GetEncoding("gbk")
-            };
-        }
-        catch
-        {
-            return Encoding.UTF8;
-        }
-    }
-
-    private byte[] TextToBytes(string str)
-    {
-        var encoding = SelectedCoding(SendCodingCombo);
-        return encoding.GetBytes(str);
-    }
+    private byte[] TextToBytes(string str) =>
+        CreateCodec(SelectedCodingName(SendCodingCombo)).Encode(str);
 
     private static byte[] HexToBytes(string str)
     {
@@ -343,15 +322,15 @@ public sealed partial class SerialPortPage : Page
     private void OnClearReceive(object sender, RoutedEventArgs e)
     {
         ReceiveBox.Text = "";
-        _receiveBuffer.Clear();
+        _debugDecoder.Reset();
     }
 
     private void OnClearSend(object sender, RoutedEventArgs e) => SendBox.Text = "";
 
     private void OnReceiveModeChanged(object sender, SelectionChangedEventArgs e)
     {
-        // 切换模式时清掉不完整的编码缓冲，避免串码
-        _receiveBuffer.Clear();
+        // 切换模式时重置解码器，避免残留字节按新模式解码串码
+        _debugDecoder.Reset();
         if (ReceiveCodingCombo != null)
             ReceiveCodingCombo.IsEnabled = ReceiveModeCombo.SelectedIndex == 1;
     }
@@ -572,8 +551,7 @@ public sealed partial class SerialPortPage : Page
         }
         try
         {
-            var encoding = SelectedCoding(ShellCodingCombo);
-            var data = encoding.GetBytes(text);
+            var data = _shellDecoder.Encode(text);
             _serialPort.Write(data, 0, data.Length);
         }
         catch (Exception ex)
@@ -628,5 +606,23 @@ public sealed partial class SerialPortPage : Page
             ShellExpandGlyph.Glyph = "\uE70D"; // ChevronDown
         }
         ShellInputBox.Focus(FocusState.Programmatic);
+    }
+
+    // ========== 页面生命周期 ==========
+
+    private void OnPageLoaded(object sender, RoutedEventArgs e) => RefreshPorts();
+
+    /// <summary>离开页面时释放串口与接收缓冲（页面实例被 MainWindow 永久缓存复用）</summary>
+    private void OnPageUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_isOpen) ClosePort();
+        _rxTimer?.Stop();
+        lock (_rxLock)
+        {
+            _rxTimerRunning = false;
+            _pendingRx.Clear();
+        }
+        _debugDecoder.Reset();
+        _shellDecoder.Reset();
     }
 }

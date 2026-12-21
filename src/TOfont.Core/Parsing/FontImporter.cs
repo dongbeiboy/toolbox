@@ -4,7 +4,8 @@ namespace TOfont.Core.Parsing;
 
 public class FontImporter
 {
-    public static List<GlyphInfo> Import(string filePath, int width, int height, int offset = 0)
+    public static List<GlyphInfo> Import(string filePath, int width, int height, int offset = 0,
+        bool allowTrailingBytes = false)
     {
         if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width), "字形宽度必须大于 0。");
         if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height), "字形高度必须大于 0。");
@@ -12,6 +13,10 @@ public class FontImporter
         var bytes = File.ReadAllBytes(filePath);
         if (offset > bytes.Length) throw new ArgumentOutOfRangeException(nameof(offset), "偏移超出文件长度。");
         var bytesPerChar = (checked(width * height) + 7) / 8;
+        var remaining = bytes.Length - offset;
+        if (!allowTrailingBytes && remaining % bytesPerChar != 0)
+            throw new InvalidDataException(
+                $"文件长度与字形尺寸不匹配：偏移 {offset} 后剩余 {remaining} 字节，不能被每字形 {bytesPerChar} 字节整除。");
 
         var result = new List<GlyphInfo>();
         var idx = 0;

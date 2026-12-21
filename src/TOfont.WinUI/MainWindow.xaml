@@ -40,6 +40,8 @@
             <StackPanel Orientation="Horizontal" Spacing="12"
                 VerticalAlignment="Center" Margin="16,0,0,0">
                 <Button x:Name="PaneToggleBtn" Click="OnTogglePane"
+                    AutomationProperties.Name="折叠导航栏"
+                    AutomationProperties.HelpText="左侧导航栏已展开，点击折叠"
                     Background="Transparent" BorderThickness="0" Padding="6"
                     ToolTipService.ToolTip="折叠 / 展开导航">
                     <FontIcon Glyph="&#xE700;" FontSize="14" />

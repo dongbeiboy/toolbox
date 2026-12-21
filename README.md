@@ -8,8 +8,10 @@
 
 - **字模提取** — 文字 / 图片取模、字体库生成、字库导入，支持多种扫描模式与位序切换
 - **串口助手** — 调试助手（HEX / 文本收发）+ Shell 终端（类 PuTTY），支持 CLI HTTP 服务
+- **MCP 管理** — 管理 stdio 类型 MCP Server 配置，启停会话并调用其工具
+- **逻辑分析仪** — 通过 MCP 连接 FNIRSI DLA-16，单通道采集电平统计并导出 CSV / VCD
 
-## 构建
+## 构建与测试
 
 ```bash
 # 核心库与 CLI
@@ -17,9 +19,14 @@ dotnet build TOfont.sln
 
 # WinUI 应用（Debug，x64）
 dotnet build src/TOfont.WinUI/TOfont.WinUI.csproj -p:Platform=x64
+
+# 单元测试
+dotnet test tests/TOfont.Tests/TOfont.Tests.csproj
 ```
 
 > 构建前若应用正在运行，需先结束进程，否则 exe 被占用会导致构建失败。
+
+推送 `main` 或提交 PR 时 CI 会自动构建解决方案并运行测试；推送 `v*` tag 由发布工作流构建安装包。
 
 ## 文档
 

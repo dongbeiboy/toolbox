@@ -68,8 +68,6 @@
                     <Button Content="浏览..." Click="OnBrowsePtl" />
                     <TextBlock x:Name="PtlCharCount" Text="未加载" FontSize="11"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <TextBox x:Name="OutputPathBox" Header="输出文件" PlaceholderText="保存为 .h 文件..." />
-                    <Button Content="浏览..." Click="OnBrowseOutput" />
                 </StackPanel>
 
                 <StackPanel x:Name="FontImportPanel" Spacing="6" Visibility="Collapsed">
@@ -78,6 +76,12 @@
                     <controls:NumberBox x:Name="FontWidthBox" Header="字符宽度" Value="16" Minimum="4" Maximum="256" SpinButtonPlacementMode="Inline" />
                     <controls:NumberBox x:Name="FontHeightBox" Header="字符高度" Value="16" Minimum="4" Maximum="256" SpinButtonPlacementMode="Inline" />
                     <controls:NumberBox x:Name="FileOffsetBox" Header="起始偏移(字节)" Value="0" Minimum="0" Maximum="1048576" SpinButtonPlacementMode="Inline" />
+                </StackPanel>
+
+                <!-- 保存路径：字体库与字库导入模式均可见 -->
+                <StackPanel x:Name="SavePathPanel" Spacing="6" Visibility="Collapsed">
+                    <TextBox x:Name="OutputPathBox" Header="输出文件" PlaceholderText="保存为 .h 文件..." />
+                    <Button Content="浏览..." Click="OnBrowseOutput" />
                 </StackPanel>
 
                 <TextBlock Text="取模设置" FontWeight="SemiBold" Margin="0,8,0,0"

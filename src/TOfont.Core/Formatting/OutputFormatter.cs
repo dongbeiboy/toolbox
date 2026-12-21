@@ -51,15 +51,25 @@ public class OutputFormatter
     {
         // 预估容量：每个字形约 80 字节数据 + 格式开销 ≈ 200 字符
         var sb = new StringBuilder(2048);
+        var usedNames = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var glyph in glyphs)
         {
-            sb.Append(FormatGlyph(glyph));
+            // 同一字符多次出现时追加序号，避免输出重名的 C 数组定义
+            var baseName = $"char_{(int)glyph.Character:X4}";
+            usedNames.TryGetValue(baseName, out var count);
+            count++;
+            usedNames[baseName] = count;
+            var name = count == 1 ? baseName : $"{baseName}_{count}";
+            sb.Append(FormatGlyph(glyph, name));
         }
         return sb.ToString();
     }
 
     private string FormatBytes(byte[] data)
     {
+        // 空字形（空格/缺字）输出合法占位 0，避免生成非法的 {} 数组初始化
+        if (data.Length == 0) return "0";
+
         var bytesPerLine = Math.Max(1, _format.BytesPerLine);
         var sb = new StringBuilder();
         for (var i = 0; i < data.Length; i++)
