@@ -12,37 +12,88 @@ public class PtlReaderTests
     [Fact]
     public void Read_AscPtl_PreservesEveryByteEntry()
     {
-        var path = Path.Combine(TestPaths.RepoRoot, "sucaibao", "PCtoLCD2018", "ASC.PTL");
-        var entries = new PtlReader().Read(path);
+        // 按 PCtoLCD ASC.PTL 格式在临时目录构造：单字节码表（含控制码）
+        var bytes = new List<byte>(130) { 0x20 };
+        for (var b = 0x01; b <= 0x09; b++) bytes.Add((byte)b);
+        bytes.Add(0x20);
+        bytes.Add(0x20);
+        for (var b = 0x0A; b <= 0x7F; b++) bytes.Add((byte)b);
 
-        Assert.Equal(130, entries.Length);
-        Assert.All(entries, e => Assert.Equal(1, e.Length));
-        Assert.Equal(" ", entries[0]);
-        Assert.Equal("\u0001", entries[1]);
-        Assert.Equal("\n", entries[12]);
-        Assert.Equal(" ", entries[10]);
-        Assert.Equal(" ", entries[11]);
-        Assert.Equal("\u007F", entries[^1]);
+        var path = WriteTemp(bytes.ToArray());
+        try
+        {
+            var entries = new PtlReader().Read(path);
+
+            Assert.Equal(130, entries.Length);
+            Assert.All(entries, e => Assert.Equal(1, e.Length));
+            Assert.Equal(" ", entries[0]);
+            Assert.Equal("\u0001", entries[1]);
+            Assert.Equal("\n", entries[12]);
+            Assert.Equal(" ", entries[10]);
+            Assert.Equal(" ", entries[11]);
+            Assert.Equal("\u007F", entries[^1]);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
     public void Read_Gb2312Ptl_SkipsUndefinedAndWhitespace()
     {
-        var path = Path.Combine(TestPaths.RepoRoot, "sucaibao", "PCtoLCD2018", "Gb2312.PTL");
-        var entries = new PtlReader().Read(path);
-
-        Assert.True(entries.Length > 7000, $"仅解析出 {entries.Length} 个字符");
-        Assert.All(entries, e =>
+        // 用 CP936 生成双字节 CRLF 码表，覆盖 GBK 全部合法双字节序列（含全角空格与私用区）
+        var codec = Encoding.GetEncoding(936,
+            EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        var bytes = new List<byte>();
+        var validCount = 0;
+        for (var lead = 0x81; lead <= 0xFE; lead++)
         {
-            Assert.Equal(1, e.Length);
-            var ch = e[0];
-            Assert.False(char.IsWhiteSpace(ch));
-            Assert.False(ch is >= '\uE000' and <= '\uF8FF', $"出现 PUA 字符 U+{(int)ch:X4}");
-            Assert.NotEqual('\uFFFD', ch);
-        });
-        Assert.Contains("啊", entries);
-        Assert.Contains("、", entries);
-        Assert.DoesNotContain("　", entries);
+            for (var trail = 0x40; trail <= 0xFE; trail++)
+            {
+                if (trail == 0x7F) continue;
+                var pair = new byte[] { (byte)lead, (byte)trail };
+                string decoded;
+                try
+                {
+                    decoded = codec.GetString(pair);
+                }
+                catch (DecoderFallbackException)
+                {
+                    continue;
+                }
+                if (decoded.Length != 1) continue;
+                bytes.Add((byte)lead);
+                bytes.Add((byte)trail);
+                bytes.Add(0x0D);
+                bytes.Add(0x0A);
+                validCount++;
+            }
+        }
+        Assert.True(validCount > 7000, $"生成的码表仅 {validCount} 个合法双字节序列");
+
+        var path = WriteTemp(bytes.ToArray());
+        try
+        {
+            var entries = new PtlReader().Read(path);
+
+            Assert.True(entries.Length > 7000, $"仅解析出 {entries.Length} 个字符");
+            Assert.All(entries, e =>
+            {
+                Assert.Equal(1, e.Length);
+                var ch = e[0];
+                Assert.False(char.IsWhiteSpace(ch));
+                Assert.False(ch is >= '\uE000' and <= '\uF8FF', $"出现 PUA 字符 U+{(int)ch:X4}");
+                Assert.NotEqual('\uFFFD', ch);
+            });
+            Assert.Contains("啊", entries);
+            Assert.Contains("、", entries);
+            Assert.DoesNotContain("　", entries);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
@@ -429,18 +480,5 @@ public class FontExtractorTests
             new FontExtractor { FontSize = 0 }.Extract('A', ResolveFont()));
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new FontExtractor { FontSize = FontExtractor.MaxFontSize + 1 }.Extract('A', ResolveFont()));
-    }
-}
-
-internal static class TestPaths
-{
-    public static string RepoRoot { get; } = FindRepoRoot();
-
-    private static string FindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "TOfont.sln")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("找不到仓库根目录（TOfont.sln）。");
     }
 }
