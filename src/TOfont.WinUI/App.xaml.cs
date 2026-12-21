@@ -78,8 +78,9 @@ public partial class App : Application
             Debug.WriteLine($"[TOfont] 单实例注册失败，继续启动：{ex.Message}");
         }
 
-        // 预热 MCP 配置存储：首次运行时自动生成预设配置（mcps.json）
-        _ = McpConfigStore.Servers;
+        // 仅在启用了 MCP / 逻辑分析仪等高级功能时才初始化 MCP 配置存储
+        if (AppSettings.McpEnabled || AppSettings.LogicAnalyzerEnabled)
+            _ = McpConfigStore.Servers;
 
         _window = new MainWindow();
         _window.Closed += OnWindowClosed;

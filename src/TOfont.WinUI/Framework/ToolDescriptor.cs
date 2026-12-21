@@ -20,4 +20,7 @@ public class ToolDescriptor
 
     /// <summary>是否显示在首页卡片</summary>
     public bool ShowInHome { get; init; } = true;
+
+    /// <summary>可选功能开关；为 null 时始终可用</summary>
+    public Func<bool>? IsEnabled { get; init; }
 }

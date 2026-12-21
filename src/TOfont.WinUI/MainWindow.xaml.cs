@@ -37,16 +37,8 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         try { SystemBackdrop = new MicaBackdrop(); } catch { }
 
-        // 从工具目录动态生成导航菜单项
-        foreach (var tool in ToolCatalog.Tools)
-        {
-            NavView.MenuItems.Add(new NavigationViewItem
-            {
-                Content = tool.Title,
-                Tag = tool.Id,
-                Icon = new FontIcon { Glyph = tool.Glyph }
-            });
-        }
+        // 从工具目录动态生成导航菜单项（仅显示当前启用的工具）
+        RebuildToolNavItems();
 
         ContentFrame.Navigate(typeof(HomePage));
         _homePage = ContentFrame.Content as HomePage;
@@ -100,6 +92,49 @@ public sealed partial class MainWindow : Window
     {
         if (_current == null) return IntPtr.Zero;
         return WinRT.Interop.WindowNative.GetWindowHandle(_current);
+    }
+
+    /// <summary>功能开关变化后刷新导航与首页（隐藏/显示可选工具）。</summary>
+    public static void RefreshTools()
+    {
+        if (_current == null) return;
+        if (_current.DispatcherQueue.HasThreadAccess)
+            _current.RefreshToolNavigation();
+        else
+            _current.DispatcherQueue.TryEnqueue(_current.RefreshToolNavigation);
+    }
+
+    private void RefreshToolNavigation()
+    {
+        var selectedTag = (NavView.SelectedItem as NavigationViewItem)?.Tag as string;
+        if (selectedTag != null && ToolCatalog.FindById(selectedTag) != null &&
+            !ToolCatalog.IsVisible(selectedTag))
+        {
+            NavigateTo("home");
+        }
+        RebuildToolNavItems();
+        _homePage?.RefreshTools();
+    }
+
+    private void RebuildToolNavItems()
+    {
+        for (var i = NavView.MenuItems.Count - 1; i >= 0; i--)
+        {
+            if (NavView.MenuItems[i] is NavigationViewItem item &&
+                item.Tag is string tag && ToolCatalog.FindById(tag) != null)
+            {
+                NavView.MenuItems.RemoveAt(i);
+            }
+        }
+        foreach (var tool in ToolCatalog.VisibleTools)
+        {
+            NavView.MenuItems.Add(new NavigationViewItem
+            {
+                Content = tool.Title,
+                Tag = tool.Id,
+                Icon = new FontIcon { Glyph = tool.Glyph }
+            });
+        }
     }
 
     public static void NavigateTo(string tag)

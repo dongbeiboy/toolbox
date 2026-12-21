@@ -9,7 +9,7 @@ namespace TOfont.WinUI.Services;
 /// </summary>
 public static class SettingsStore
 {
-    private const int CurrentSchemaVersion = 1;
+    private const int CurrentSchemaVersion = 2;
     private static readonly object Sync = new();
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -40,6 +40,9 @@ public static class SettingsStore
         public bool ShellAutoScroll { get; set; } = true;
         public bool CliEnabled { get; set; }
         public int CliPort { get; set; } = 8765;
+        public bool AdvancedUnlocked { get; set; }
+        public bool McpEnabled { get; set; }
+        public bool LogicAnalyzerEnabled { get; set; }
     }
 
     /// <summary>从磁盘加载设置到 <see cref="AppSettings"/>（只执行一次，失败保留默认值）。</summary>
@@ -67,6 +70,14 @@ public static class SettingsStore
                 AppSettings.ShellAutoScroll = dto.ShellAutoScroll;
                 AppSettings.CliEnabled = dto.CliEnabled;
                 AppSettings.CliPort = dto.CliPort is >= 1024 and <= 65535 ? dto.CliPort : 8765;
+                AppSettings.AdvancedUnlocked = dto.AdvancedUnlocked;
+                AppSettings.McpEnabled = dto.McpEnabled;
+                AppSettings.LogicAnalyzerEnabled = dto.LogicAnalyzerEnabled;
+                // 逻辑分析仪依赖 MCP 管理；启用任一高级功能视为已解锁
+                if (AppSettings.LogicAnalyzerEnabled)
+                    AppSettings.McpEnabled = true;
+                if (AppSettings.McpEnabled || AppSettings.LogicAnalyzerEnabled)
+                    AppSettings.AdvancedUnlocked = true;
             }
             catch (Exception ex)
             {
@@ -104,7 +115,10 @@ public static class SettingsStore
                     UseHex = AppSettings.UseHex,
                     ShellAutoScroll = AppSettings.ShellAutoScroll,
                     CliEnabled = AppSettings.CliEnabled,
-                    CliPort = AppSettings.CliPort
+                    CliPort = AppSettings.CliPort,
+                    AdvancedUnlocked = AppSettings.AdvancedUnlocked,
+                    McpEnabled = AppSettings.McpEnabled,
+                    LogicAnalyzerEnabled = AppSettings.LogicAnalyzerEnabled
                 };
                 var json = JsonSerializer.Serialize(dto, JsonOptions);
                 var tempPath = FilePath + ".tmp";

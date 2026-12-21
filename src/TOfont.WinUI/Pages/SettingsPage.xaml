@@ -31,6 +31,10 @@
                     Padding="16,10">
                     <TextBlock Text="CLI 服务" FontSize="14" />
                 </ListViewItem>
+                <ListViewItem x:Name="NavAdvanced" Tag="advanced"
+                    Padding="16,10" Visibility="Collapsed">
+                    <TextBlock Text="高级功能" FontSize="14" />
+                </ListViewItem>
                 <ListViewItem x:Name="NavAbout" Tag="about"
                     Padding="16,10">
                     <TextBlock Text="关于" FontSize="14" />
@@ -181,6 +185,35 @@
                         Text="# 打开串口 COM3 @ 115200&#x0a;curl -X POST http://127.0.0.1:8765/api/open -H &quot;Content-Type: application/json&quot; -d '{&quot;port&quot;:&quot;COM3&quot;,&quot;baud&quot;:115200,&quot;dataBits&quot;:8,&quot;stopBits&quot;:&quot;1&quot;,&quot;parity&quot;:&quot;None&quot;}'&#x0a;&#x0a;# 发送 HEX&#x0a;curl -X POST http://127.0.0.1:8765/api/send -H &quot;Content-Type: application/json&quot; -d '{&quot;data&quot;:&quot;AA 55 01 FF&quot;,&quot;mode&quot;:&quot;hex&quot;}'&#x0a;&#x0a;# 读取接收数据（拉模式）&#x0a;curl &quot;http://127.0.0.1:8765/api/read?format=hex&quot;&#x0a;&#x0a;# SSE 实时推送（推模式，Ctrl+C 断开）&#x0a;curl -N &quot;http://127.0.0.1:8765/api/stream?format=hex&quot;" />
                 </StackPanel>
 
+                <!-- 高级功能子页面（作弊码解锁后可见） -->
+                <StackPanel x:Name="AdvancedPanel" Spacing="16" Padding="40,24" Visibility="Collapsed">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="高级功能" FontSize="24" FontWeight="SemiBold" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="以下为可选功能，按需开启后会在左侧导航和首页显示对应工具。" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4">
+                        <ToggleSwitch x:Name="McpFeatureToggle" Header="MCP 管理"
+                            OffContent="已关闭" OnContent="已启用" Toggled="OnMcpFeatureToggled" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="显示「MCP 管理」工具：管理 stdio MCP Server 配置、启停会话并调用其工具。" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4">
+                        <ToggleSwitch x:Name="DlaFeatureToggle" Header="逻辑分析仪 (DLA-16)"
+                            OffContent="已关闭" OnContent="已启用" Toggled="OnDlaFeatureToggled" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="显示「逻辑分析仪」工具。它依赖 MCP 管理：启用时会自动启用 MCP 管理，并在 MCP 配置中加入 dla-16（已有配置不会被覆盖）。" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="AdvancedHintText" FontSize="12" TextWrapping="Wrap"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                </StackPanel>
+
                 <StackPanel x:Name="AboutPanel" Spacing="16" Padding="40,24" Visibility="Collapsed">
                     <StackPanel Spacing="4">
                         <TextBlock Text="TOfont" FontSize="28" FontWeight="Bold" />
@@ -211,6 +244,22 @@
                         <TextBlock Text="仓库地址" FontSize="16" FontWeight="SemiBold" />
                         <HyperlinkButton x:Name="AboutLink" Content="github.com/dongbeiboy/toolbox"
                             FontSize="13" Padding="0" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="8" Margin="0,16,0,0">
+                        <TextBlock Text="高级功能" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="输入作弊码可解锁 MCP 管理与逻辑分析仪等可选功能。" />
+                        <StackPanel x:Name="CheatCodeRow" Orientation="Horizontal" Spacing="8">
+                            <TextBox x:Name="CheatCodeBox" Width="220" PlaceholderText="输入作弊码" />
+                            <Button Content="解锁" Click="OnUnlockCheatCode" />
+                        </StackPanel>
+                        <TextBlock x:Name="CheatUnlockedText" FontSize="12" Visibility="Collapsed"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="高级功能已解锁，可在左侧「高级功能」中开关。" />
+                        <TextBlock x:Name="CheatCodeHint" FontSize="12" TextWrapping="Wrap"
+                            Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" />
                     </StackPanel>
 
                     <StackPanel Spacing="8" Margin="0,16,0,0">

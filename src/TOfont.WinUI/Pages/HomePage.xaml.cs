@@ -8,7 +8,12 @@ public sealed partial class HomePage : Page
     public HomePage()
     {
         InitializeComponent();
-        ToolGrid.ItemsSource = ToolCatalog.Tools.Where(t => t.ShowInHome).ToList();
+        RefreshTools();
+    }
+
+    public void RefreshTools()
+    {
+        ToolGrid.ItemsSource = ToolCatalog.VisibleTools.Where(t => t.ShowInHome).ToList();
     }
 
     private void OnToolClick(object sender, ItemClickEventArgs e)

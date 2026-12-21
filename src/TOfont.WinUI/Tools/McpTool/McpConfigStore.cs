@@ -113,6 +113,22 @@ public static class McpConfigStore
             return Servers.FirstOrDefault(s => s.Name == name);
     }
 
+    /// <summary>
+    /// 确保指定名称的配置存在：不存在时以 preset 副本添加并保存，已存在则保持用户原配置不变。
+    /// 返回空串表示成功或已存在，否则为保存错误信息。
+    /// </summary>
+    public static string EnsurePreset(McpServerConfig preset)
+    {
+        ArgumentNullException.ThrowIfNull(preset);
+        lock (Sync)
+        {
+            if (Servers.Any(s => s.Name == preset.Name))
+                return "";
+            Servers.Add(preset.Clone());
+        }
+        return Save();
+    }
+
     /// <summary>新增配置并立即保存，返回错误信息（空串表示成功）</summary>
     public static string Add(McpServerConfig config)
     {

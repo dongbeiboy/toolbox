@@ -31,17 +31,26 @@ public static class ToolCatalog
             Id = "mcp",
             Title = "MCP 管理",
             Glyph = "\uE8F1",
-            PageType = typeof(McpPage)
+            PageType = typeof(McpPage),
+            IsEnabled = () => AppSettings.McpEnabled
         },
         new()
         {
             Id = "dla16",
             Title = "逻辑分析仪",
             Glyph = "\uE9D9",
-            PageType = typeof(Dla16Page)
+            PageType = typeof(Dla16Page),
+            IsEnabled = () => AppSettings.LogicAnalyzerEnabled
         },
         // 未来新工具在此追加一行即可
     ];
+
+    /// <summary>当前启用的工具（按功能开关过滤）</summary>
+    public static IEnumerable<ToolDescriptor> VisibleTools =>
+        Tools.Where(t => t.IsEnabled?.Invoke() != false);
+
+    public static bool IsVisible(string id) =>
+        FindById(id) is { } tool && tool.IsEnabled?.Invoke() != false;
 
     public static ToolDescriptor? FindById(string id) =>
         Tools.FirstOrDefault(t => t.Id == id);

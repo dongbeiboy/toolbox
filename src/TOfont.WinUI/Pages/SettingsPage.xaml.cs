@@ -4,18 +4,21 @@ using System;
 using System.Net.Http;
 using System.Text.Json;
 using TOfont.WinUI.Services;
+using TOfont.WinUI.Tools.McpTool;
 
 namespace TOfont.WinUI.Pages;
 
 public sealed partial class SettingsPage : Page
 {
     private const string RepoSlug = "dongbeiboy/toolbox";
+    private const string CheatCode = "TOFONT-PRO";
     private static readonly string LatestReleaseUrl =
         $"https://api.github.com/repos/{RepoSlug}/releases/latest";
     private static readonly string RepoUrl = $"https://github.com/{RepoSlug}";
 
     private bool _loaded;
     private bool _updatingCliPort;
+    private bool _syncingAdvanced;
 
     public SettingsPage()
     {
@@ -38,6 +41,16 @@ public sealed partial class SettingsPage : Page
         }
         UpdateCliStatus();
 
+        // 高级功能
+        _syncingAdvanced = true;
+        McpFeatureToggle.IsOn = AppSettings.McpEnabled;
+        DlaFeatureToggle.IsOn = AppSettings.LogicAnalyzerEnabled;
+        if (DlaFeatureToggle.IsOn)
+            McpFeatureToggle.IsOn = true;
+        UpdateAdvancedToggleState();
+        _syncingAdvanced = false;
+        UpdateAdvancedUnlockUi();
+
         AboutLink.NavigateUri = new Uri(RepoUrl);
         AboutLink.Content = $"github.com/{RepoSlug}";
 
@@ -50,12 +63,15 @@ public sealed partial class SettingsPage : Page
 
     private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SettingsPanel == null || SerialPanel == null || CliPanel == null || AboutPanel == null) return;
+        if (SettingsPanel == null || SerialPanel == null || CliPanel == null ||
+            AdvancedPanel == null || AboutPanel == null) return;
         if (NavList.SelectedItem is ListViewItem item && item.Tag is string tag)
         {
             SettingsPanel.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
             SerialPanel.Visibility = tag == "serial" ? Visibility.Visible : Visibility.Collapsed;
             CliPanel.Visibility = tag == "cli" ? Visibility.Visible : Visibility.Collapsed;
+            AdvancedPanel.Visibility = tag == "advanced" && AppSettings.AdvancedUnlocked
+                ? Visibility.Visible : Visibility.Collapsed;
             AboutPanel.Visibility = tag == "about" ? Visibility.Visible : Visibility.Collapsed;
         }
     }
@@ -69,6 +85,97 @@ public sealed partial class SettingsPage : Page
         AppSettings.UseHex = UseHexChk.IsChecked == true;
         AppSettings.ShellAutoScroll = AutoScrollChk.IsChecked == true;
         SettingsStore.RequestSave();
+    }
+
+    // ========== 高级功能 ==========
+
+    private void OnUnlockCheatCode(object sender, RoutedEventArgs e)
+    {
+        var input = CheatCodeBox.Text.Trim();
+        if (!string.Equals(input, CheatCode, StringComparison.OrdinalIgnoreCase))
+        {
+            CheatCodeHint.Text = "作弊码不正确。";
+            CheatCodeHint.Visibility = Visibility.Visible;
+            return;
+        }
+
+        AppSettings.AdvancedUnlocked = true;
+        SettingsStore.RequestSave();
+        CheatCodeHint.Visibility = Visibility.Collapsed;
+        CheatCodeBox.Text = "";
+        UpdateAdvancedUnlockUi();
+        NavList.SelectedItem = NavAdvanced;
+    }
+
+    private void UpdateAdvancedUnlockUi()
+    {
+        var unlocked = AppSettings.AdvancedUnlocked;
+        NavAdvanced.Visibility = unlocked ? Visibility.Visible : Visibility.Collapsed;
+        CheatCodeRow.Visibility = unlocked ? Visibility.Collapsed : Visibility.Visible;
+        CheatUnlockedText.Visibility = unlocked ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnMcpFeatureToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _syncingAdvanced) return;
+        if (!McpFeatureToggle.IsOn && DlaFeatureToggle.IsOn)
+        {
+            // 逻辑分析仪依赖 MCP 管理，不能单独关闭
+            SetToggle(McpFeatureToggle, true);
+            return;
+        }
+        if (!McpFeatureToggle.IsOn)
+            AdvancedHintText.Visibility = Visibility.Collapsed;
+        ApplyAdvancedFeatures();
+    }
+
+    private void OnDlaFeatureToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _syncingAdvanced) return;
+        if (DlaFeatureToggle.IsOn)
+        {
+            // 逻辑分析仪依赖 MCP 管理：自动启用 MCP 并同步添加 dla-16 配置（不覆盖已有配置）
+            SetToggle(McpFeatureToggle, true);
+            var error = McpConfigStore.EnsurePreset(McpConfigStore.PresetDla16);
+            ShowAdvancedHint(error.Length > 0
+                ? $"已启用逻辑分析仪，但写入 dla-16 MCP 配置失败：{error}"
+                : "已启用逻辑分析仪，并在 MCP 管理中同步了 dla-16 配置（已有配置不会被覆盖）。");
+        }
+        else
+        {
+            AdvancedHintText.Visibility = Visibility.Collapsed;
+        }
+        ApplyAdvancedFeatures();
+    }
+
+    private void SetToggle(ToggleSwitch toggle, bool value)
+    {
+        _syncingAdvanced = true;
+        try { toggle.IsOn = value; }
+        finally { _syncingAdvanced = false; }
+    }
+
+    private void ShowAdvancedHint(string text)
+    {
+        AdvancedHintText.Text = text;
+        AdvancedHintText.Visibility = Visibility.Visible;
+    }
+
+    private void ApplyAdvancedFeatures()
+    {
+        AppSettings.LogicAnalyzerEnabled = DlaFeatureToggle.IsOn;
+        AppSettings.McpEnabled = McpFeatureToggle.IsOn || DlaFeatureToggle.IsOn;
+        if (!AppSettings.McpEnabled)
+            _ = McpSessionHub.StopAllAsync();
+        SettingsStore.RequestSave();
+        UpdateAdvancedToggleState();
+        MainWindow.RefreshTools();
+    }
+
+    private void UpdateAdvancedToggleState()
+    {
+        // 逻辑分析仪启用期间 MCP 开关保持开启并锁定
+        McpFeatureToggle.IsEnabled = !DlaFeatureToggle.IsOn;
     }
 
     // ========== CLI 服务 ==========

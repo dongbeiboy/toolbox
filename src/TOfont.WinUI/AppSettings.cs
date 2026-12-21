@@ -13,4 +13,9 @@ public static class AppSettings
     // CLI 模式：通过本地 HTTP 端口暴露串口助手能力给 agent 工具
     public static bool CliEnabled { get; set; }
     public static int CliPort { get; set; } = 8765;
+
+    // 高级功能：通过作弊码解锁后显示开关
+    public static bool AdvancedUnlocked { get; set; }
+    public static bool McpEnabled { get; set; }
+    public static bool LogicAnalyzerEnabled { get; set; }
 }
