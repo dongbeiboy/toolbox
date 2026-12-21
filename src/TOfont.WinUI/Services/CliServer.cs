@@ -104,20 +104,19 @@ public sealed class CliServer : IDisposable
 
         // 读取请求头（直到空行），限制大小
         var headerBuf = new byte[8192];
-        var headerBytes = new List<byte>(1024);
         var total = 0;
         var headerEnd = -1;
         while (total < headerBuf.Length)
         {
+            var previousTotal = total;
             var n = await stream.ReadAsync(headerBuf.AsMemory(total, headerBuf.Length - total));
             if (n <= 0) return;
             total += n;
-            headerBytes.AddRange(headerBuf.Take(n));
             // 查找 \r\n\r\n
-            for (var i = Math.Max(0, total - 4); i < total - 3; i++)
+            for (var i = Math.Max(0, previousTotal - 3); i <= total - 4; i++)
             {
-                if (headerBytes[i] == 13 && headerBytes[i + 1] == 10 &&
-                    headerBytes[i + 2] == 13 && headerBytes[i + 3] == 10)
+                if (headerBuf[i] == 13 && headerBuf[i + 1] == 10 &&
+                    headerBuf[i + 2] == 13 && headerBuf[i + 3] == 10)
                 {
                     headerEnd = i + 4;
                     break;
@@ -127,7 +126,7 @@ public sealed class CliServer : IDisposable
         }
         if (headerEnd < 0) return;
 
-        var headerText = Encoding.ASCII.GetString(headerBytes.ToArray(), 0, headerEnd);
+        var headerText = Encoding.ASCII.GetString(headerBuf, 0, headerEnd);
         var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length == 0) return;
         var requestLine = lines[0].Split(' ');
@@ -143,13 +142,25 @@ public sealed class CliServer : IDisposable
             if (idx <= 0) continue;
             var name = line[..idx].Trim();
             var value = line[(idx + 1)..].Trim();
-            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
-                int.TryParse(value, out contentLength);
+            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) &&
+                (!int.TryParse(value, out contentLength) || contentLength < 0))
+            {
+                await WriteResponseAsync(stream, 400,
+                    Json(new { ok = false, error = "无效的 Content-Length" }), allowCors: true);
+                return;
+            }
+        }
+
+        if (contentLength > 1024 * 1024)
+        {
+            await WriteResponseAsync(stream, 413,
+                Json(new { ok = false, error = "请求体不能超过 1 MiB" }), allowCors: true);
+            return;
         }
 
         // 读 body
         byte[]? body = null;
-        if (contentLength > 0 && contentLength <= 1024 * 1024)
+        if (contentLength > 0)
         {
             body = new byte[contentLength];
             var read = 0;
@@ -158,7 +169,7 @@ public sealed class CliServer : IDisposable
             if (leftover > 0)
             {
                 var copy = Math.Min(leftover, contentLength);
-                Array.Copy(headerBytes.ToArray(), headerEnd, body, 0, copy);
+                Array.Copy(headerBuf, headerEnd, body, 0, copy);
                 read = copy;
             }
             while (read < contentLength)
@@ -166,6 +177,12 @@ public sealed class CliServer : IDisposable
                 var n = await stream.ReadAsync(body.AsMemory(read, contentLength - read));
                 if (n <= 0) break;
                 read += n;
+            }
+            if (read != contentLength)
+            {
+                await WriteResponseAsync(stream, 400,
+                    Json(new { ok = false, error = "请求体不完整" }), allowCors: true);
+                return;
             }
         }
 
@@ -190,6 +207,11 @@ public sealed class CliServer : IDisposable
         try
         {
             (statusCode, payload) = Route(method, target, body);
+        }
+        catch (Exception ex)
+        {
+            statusCode = 400;
+            payload = Json(new { ok = false, error = ex.Message });
         }
         finally
         {
@@ -222,7 +244,12 @@ public sealed class CliServer : IDisposable
         await stream.FlushAsync();
 
         // 数据管道：串口事件 → Channel → 推送；客户端断开时退订
-        var channel = Channel.CreateUnbounded<byte[]>();
+        var channel = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(256)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+            SingleWriter = false
+        });
         void OnRx(byte[] chunk) => channel.Writer.TryWrite(chunk);
         _service.DataReceivedBlock += OnRx;
         try
@@ -399,9 +426,9 @@ public sealed class CliServer : IDisposable
     {
         foreach (var part in query.Split('&'))
         {
-            var kv = part.Split('=');
-            if (kv.Length == 2 && kv[0].Equals(name, StringComparison.OrdinalIgnoreCase))
-                return Uri.UnescapeDataString(kv[1]);
+            var separator = part.IndexOf('=');
+            if (separator >= 0 && part[..separator].Equals(name, StringComparison.OrdinalIgnoreCase))
+                return Uri.UnescapeDataString(part[(separator + 1)..].Replace('+', ' '));
         }
         return "";
     }
@@ -432,6 +459,7 @@ public sealed class CliServer : IDisposable
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
+        413 => "Content Too Large",
         404 => "Not Found",
         500 => "Internal Server Error",
         _ => "OK"

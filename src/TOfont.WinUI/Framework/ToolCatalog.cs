@@ -33,6 +33,13 @@ public static class ToolCatalog
             Glyph = "\uE8F1",
             PageType = typeof(McpPage)
         },
+        new()
+        {
+            Id = "dla16",
+            Title = "逻辑分析仪",
+            Glyph = "\uE9D9",
+            PageType = typeof(Dla16Page)
+        },
         // 未来新工具在此追加一行即可
     ];
 

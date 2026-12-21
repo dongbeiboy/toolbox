@@ -164,22 +164,30 @@ public sealed partial class SerialPortPage : Page
 
     private void OnDataReceived(object sender, SerialDataReceivedEventArgs e)
     {
-        if (!_serialPort.IsOpen) return;
-
-        var count = _serialPort.BytesToRead;
-        var data = new byte[count];
-        var read = _serialPort.Read(data, 0, count);
-        if (read <= 0) return;
-
-        // 先入缓冲，定时批量刷新（串口回调在后台线程，不能直接碰 UI）
-        lock (_rxLock)
+        try
         {
-            for (var i = 0; i < read; i++) _pendingRx.Add(data[i]);
-            if (!_rxTimerRunning && _rxTimer != null)
+            if (!_serialPort.IsOpen) return;
+
+            var count = _serialPort.BytesToRead;
+            var data = new byte[count];
+            var read = _serialPort.Read(data, 0, count);
+            if (read <= 0) return;
+
+            // 串口回调在线程池执行；DispatcherQueueTimer 只能从 UI 线程启动。
+            lock (_rxLock)
             {
-                _rxTimerRunning = true;
-                _rxTimer.Start();
+                for (var i = 0; i < read; i++) _pendingRx.Add(data[i]);
+                if (!_rxTimerRunning && _rxTimer != null)
+                {
+                    _rxTimerRunning = true;
+                    if (!DispatcherQueue.TryEnqueue(() => _rxTimer?.Start()))
+                        _rxTimerRunning = false;
+                }
             }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            DispatcherQueue.TryEnqueue(() => StatusBar.Text = $"接收失败: {ex.Message}");
         }
     }
 

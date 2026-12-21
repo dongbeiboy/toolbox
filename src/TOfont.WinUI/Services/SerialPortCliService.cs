@@ -26,6 +26,12 @@ public sealed class SerialPortCliService : IDisposable
     public StopBits StopBits => _port.StopBits;
     public Parity Parity => _port.Parity;
 
+    static SerialPortCliService()
+    {
+        // GBK(936) 等代码页编码需先注册提供程序；CLI 服务可能先于串口助手页被启动
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
     public SerialPortCliService()
     {
         _port.DataReceived += OnDataReceived;
@@ -60,6 +66,8 @@ public sealed class SerialPortCliService : IDisposable
 
         try
         {
+            if (_disposed) return "串口服务已释放";
+            if (_port.IsOpen) return $"串口 {_port.PortName} 已打开";
             _port.PortName = port.Trim();
             _port.BaudRate = baud > 0 ? baud : 115200;
             _port.DataBits = dataBits is 5 or 6 or 7 or 8 ? dataBits : 8;
@@ -77,6 +85,7 @@ public sealed class SerialPortCliService : IDisposable
                 "space" => Parity.Space,
                 _ => Parity.None
             };
+            while (_rxQueue.TryDequeue(out _)) { }
             _port.Open();
             return "";
         }
@@ -90,7 +99,6 @@ public sealed class SerialPortCliService : IDisposable
     {
         try
         {
-            _port.DataReceived -= OnDataReceived;
             if (_port.IsOpen) _port.Close();
             return "";
         }
@@ -191,6 +199,7 @@ public sealed class SerialPortCliService : IDisposable
         if (_disposed) return;
         _disposed = true;
         try { Close(); } catch { }
+        _port.DataReceived -= OnDataReceived;
         _port.Dispose();
     }
 }

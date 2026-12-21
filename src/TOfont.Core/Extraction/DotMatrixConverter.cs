@@ -20,6 +20,14 @@ public static class DotMatrixConverter
     /// <returns>转换后的字节数组</returns>
     public static byte[] Convert(byte[] src, int width, int height, ScanMode mode, bool msbFirst, bool litIs1)
     {
+        ArgumentNullException.ThrowIfNull(src);
+        if (width < 0) throw new ArgumentOutOfRangeException(nameof(width));
+        if (height < 0) throw new ArgumentOutOfRangeException(nameof(height));
+        if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        var sourceBits = checked(width * height);
+        if (src.Length < (sourceBits + 7) / 8)
+            throw new ArgumentException("源点阵数据长度不足。", nameof(src));
+
         // 进位模式（RowProgressive/ColumnProgressive）按固定字节块扫描：
         // 每行/每列按 8 位对齐，尾部不足 8 位补 0，字节流长度固定为 块数×8。
         // 若按 width*height 紧凑计算总位数，非 8 倍数尺寸会丢失尾部落差。
@@ -27,16 +35,16 @@ public static class DotMatrixConverter
         if (mode == ScanMode.RowProgressive)
         {
             var bytesPerRow = (width + 7) / 8;
-            totalBits = bytesPerRow * 8 * height;
+            totalBits = checked(bytesPerRow * 8 * height);
         }
         else if (mode == ScanMode.ColumnProgressive)
         {
             var bytesPerCol = (height + 7) / 8;
-            totalBits = bytesPerCol * 8 * width;
+            totalBits = checked(bytesPerCol * 8 * width);
         }
         else
         {
-            totalBits = width * height;
+            totalBits = sourceBits;
         }
 
         var totalBytes = (totalBits + 7) / 8;

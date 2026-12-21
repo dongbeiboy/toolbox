@@ -60,13 +60,14 @@ public class OutputFormatter
 
     private string FormatBytes(byte[] data)
     {
+        var bytesPerLine = Math.Max(1, _format.BytesPerLine);
         var sb = new StringBuilder();
         for (var i = 0; i < data.Length; i++)
         {
-            if (i > 0 && i % _format.BytesPerLine == 0)
+            if (i > 0 && i % bytesPerLine == 0)
                 sb.AppendLine();
 
-            if (i > 0 && i % _format.BytesPerLine != 0)
+            if (i > 0 && i % bytesPerLine != 0)
                 sb.Append(' ');
 
             sb.Append(_format.UseHex ? $"0x{data[i]:X2}" : data[i].ToString());

@@ -6,8 +6,12 @@ public class FontImporter
 {
     public static List<GlyphInfo> Import(string filePath, int width, int height, int offset = 0)
     {
+        if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width), "字形宽度必须大于 0。");
+        if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height), "字形高度必须大于 0。");
+        if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
         var bytes = File.ReadAllBytes(filePath);
-        var bytesPerChar = (width * height + 7) / 8;
+        if (offset > bytes.Length) throw new ArgumentOutOfRangeException(nameof(offset), "偏移超出文件长度。");
+        var bytesPerChar = (checked(width * height) + 7) / 8;
 
         var result = new List<GlyphInfo>();
         var idx = 0;

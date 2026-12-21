@@ -8,6 +8,10 @@ namespace TOfont.Core.Parsing;
 /// </summary>
 public class PtlReader
 {
+    static PtlReader()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
     /// <summary>
     /// 读取 PTL 文件并返回字符列表。
     /// 自动检测编码：如果文件不含 0x0D 0x0A 分隔符，则按纯文本行读取；

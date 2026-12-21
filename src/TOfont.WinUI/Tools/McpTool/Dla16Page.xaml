@@ -1,0 +1,193 @@
+<Page
+    x:Class="TOfont.WinUI.Tools.McpTool.Dla16Page"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:TOfont.WinUI.Tools.McpTool">
+
+    <Page.Resources>
+        <local:PercentToStarConverter x:Key="PercentToStar" />
+    </Page.Resources>
+
+    <Grid Padding="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题 -->
+        <StackPanel Spacing="4" Margin="0,0,0,16">
+            <TextBlock Text="逻辑分析仪 (DLA-16)" FontSize="28" FontWeight="Bold" />
+            <TextBlock Text="通过 MCP 连接 FNIRSI DLA-16 逻辑分析仪，采集并查看 16 通道高低电平统计。"
+                FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1">
+            <StackPanel Spacing="16">
+
+                <!-- 连接区 -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                    CornerRadius="8" Padding="16">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Ellipse x:Name="StatusDot" Width="12" Height="12" Fill="#808080"
+                                    VerticalAlignment="Center" />
+                                <TextBlock x:Name="StatusText" Text="未连接" FontWeight="SemiBold"
+                                    VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock x:Name="ServerInfoText" FontSize="12"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Text="dla-16" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                            VerticalAlignment="Center">
+                            <Button x:Name="ConnectBtn" Content="连接" Click="OnConnect" />
+                            <Button x:Name="DisconnectBtn" Content="断开" Click="OnDisconnect"
+                                IsEnabled="False" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 设备信息区 -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                    CornerRadius="8" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="设备信息" FontWeight="SemiBold" FontSize="14" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="PingBtn" Content="Ping" Click="OnPing" IsEnabled="False" />
+                            <Button x:Name="InfoBtn" Content="设备信息" Click="OnDeviceInfo"
+                                IsEnabled="False" />
+                            <Button x:Name="StatusBtn" Content="状态查询" Click="OnStatus"
+                                IsEnabled="False" />
+                        </StackPanel>
+                        <TextBox x:Name="InfoBox" IsReadOnly="True" TextWrapping="Wrap"
+                            Height="80" FontFamily="Consolas" FontSize="12"
+                            PlaceholderText="查询结果将显示在这里…" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 采集区 -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                    CornerRadius="8" Padding="16">
+                    <StackPanel Spacing="10">
+                        <Grid>
+                            <TextBlock Text="采集" FontWeight="SemiBold" FontSize="14" />
+                            <CheckBox x:Name="AutoRefreshCheck" Content="自动刷新" HorizontalAlignment="Right"
+                                Checked="OnAutoRefreshToggled" Unchecked="OnAutoRefreshToggled" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <ComboBox x:Name="RateCombo" Header="采样率" MinWidth="150"
+                                SelectionChanged="OnCaptureParamChanged">
+                                <ComboBoxItem Content="100 MHz" Tag="100000000" IsSelected="True" />
+                                <ComboBoxItem Content="50 MHz" Tag="50000000" />
+                                <ComboBoxItem Content="25 MHz" Tag="25000000" />
+                                <ComboBoxItem Content="10 MHz" Tag="10000000" />
+                                <ComboBoxItem Content="5 MHz" Tag="5000000" />
+                                <ComboBoxItem Content="1 MHz" Tag="1000000" />
+                                <ComboBoxItem Content="500 kHz" Tag="500000" />
+                                <ComboBoxItem Content="100 kHz" Tag="100000" />
+                            </ComboBox>
+                            <ComboBox x:Name="TimeCombo" Header="采集时长" MinWidth="150"
+                                SelectionChanged="OnCaptureParamChanged">
+                                <ComboBoxItem Content="100 µs" Tag="100" />
+                                <ComboBoxItem Content="200 µs" Tag="200" />
+                                <ComboBoxItem Content="500 µs" Tag="500" IsSelected="True" />
+                                <ComboBoxItem Content="1 ms" Tag="1000" />
+                                <ComboBoxItem Content="2 ms" Tag="2000" />
+                                <ComboBoxItem Content="5 ms" Tag="5000" />
+                                <ComboBoxItem Content="10 ms" Tag="10000" />
+                            </ComboBox>
+                            <Button x:Name="CaptureBtn" Content="采集" Click="OnCapture"
+                                Style="{StaticResource AccentButtonStyle}" IsEnabled="False"
+                                VerticalAlignment="Bottom" />
+                        </StackPanel>
+                        <TextBlock x:Name="CaptureInfoText" FontSize="12"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 通道条形图区 -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                    CornerRadius="8" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="通道统计" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock x:Name="ChannelsEmptyHint" FontSize="12"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Text="点击「采集」后，16 通道高低电平占比将显示在这里。" />
+
+                        <!-- 图例 -->
+                        <StackPanel x:Name="LegendPanel" Orientation="Horizontal" Spacing="16"
+                            Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Rectangle Width="14" Height="6" Fill="#4CAF50" VerticalAlignment="Center" />
+                                <TextBlock Text="高电平" FontSize="11" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Rectangle Width="14" Height="6" Fill="#9E9E9E" VerticalAlignment="Center" />
+                                <TextBlock Text="低电平" FontSize="11" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- 16 通道条形图 -->
+                        <ItemsControl x:Name="ChannelsList" Visibility="Collapsed">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnSpacing="8" Margin="0,3">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="48" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold"
+                                            FontSize="12" VerticalAlignment="Center" />
+                                        <Grid Grid.Column="1" Height="16" CornerRadius="3"
+                                            Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="{Binding HighPercent, Converter={StaticResource PercentToStar}, Mode=OneWay}" />
+                                                <ColumnDefinition Width="{Binding LowPercent, Converter={StaticResource PercentToStar}, Mode=OneWay}" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="#4CAF50" CornerRadius="3,0,0,3" />
+                                            <Border Grid.Column="1" Background="#9E9E9E"
+                                                CornerRadius="0,3,3,0" />
+                                        </Grid>
+                                        <TextBlock Grid.Column="2" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            VerticalAlignment="Center">
+                                            <Run Text="{Binding HighSamples}" /><Run Text="↑  " />
+                                            <Run Text="{Binding LowSamples}" /><Run Text="↓" />
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- 日志区 -->
+                <Border Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                    CornerRadius="8" Padding="16">
+                    <StackPanel Spacing="8">
+                        <Grid>
+                            <TextBlock Text="日志" FontWeight="SemiBold" FontSize="14" />
+                            <Button Content="清空" HorizontalAlignment="Right" FontSize="12"
+                                Padding="8,4" Background="Transparent" BorderThickness="0"
+                                Click="OnClearLog" />
+                        </Grid>
+                        <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap"
+                            Height="120" FontFamily="Consolas" FontSize="11"
+                            PlaceholderText="MCP 进程日志显示在这里…" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

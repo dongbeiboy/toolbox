@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace TOfont.WinUI.Tools.McpTool;
 
@@ -174,6 +176,66 @@ public class McpSessionService : IAsyncDisposable
         }
 
         return "(无返回内容)";
+    }
+
+    /// <summary>
+    /// 调用工具并返回结构化 JSON 结果（供 GUI 解析渲染）。
+    /// 优先解析 content 文本（完整 JSON），StructuredContent 兜底并解包 result 嵌套。
+    /// </summary>
+    /// <param name="toolName">工具名</param>
+    /// <param name="arguments">参数字典（可为 null）</param>
+    /// <returns>解析后的 JSON 节点；无法解析时返回 null</returns>
+    public async Task<JsonNode?> CallToolStructuredAsync(string toolName,
+        IReadOnlyDictionary<string, object?>? arguments, CancellationToken ct = default)
+    {
+        if (_client == null)
+            throw new InvalidOperationException("MCP 未连接，请先启动。");
+
+        var result = await _client.CallToolAsync(toolName, arguments, null, null, ct);
+        if (result.IsError == true)
+            throw new McpToolException($"工具 {toolName} 返回错误", result);
+
+        // content 文本通常是完整 JSON（服务器返回 json.dumps 字符串），优先解析。
+        // FormatToolResult 会优先展示 StructuredContent，不能用于这里的优先级判断。
+        var contentText = string.Join("\n", result.Content
+            .OfType<TextContentBlock>()
+            .Select(block => block.Text));
+        if (TryParseJson(contentText, out var node))
+            return node;
+
+        // 2) StructuredContent 兜底：可能是 {"result": "<json字符串>"} 嵌套格式
+        if (result.StructuredContent is { } sc && sc.ValueKind != JsonValueKind.Undefined)
+        {
+            if (TryParseJson(sc.GetRawText(), out var scNode))
+            {
+                // 解包 {"result": "..."} 嵌套：result 值是 JSON 字符串则继续解析
+                if (scNode is JsonObject scObj && scObj["result"]?.GetValueKind() == JsonValueKind.String)
+                {
+                    var inner = scObj["result"]!.GetValue<string>();
+                    if (TryParseJson(inner, out var innerNode))
+                        return innerNode;
+                }
+                return scNode;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>尝试把字符串解析为 JSON 节点</summary>
+    private static bool TryParseJson(string? text, out JsonNode? node)
+    {
+        node = null;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        try
+        {
+            node = JsonNode.Parse(text);
+            return node != null;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>解析 KEY=VALUE 行列表为环境变量字典</summary>

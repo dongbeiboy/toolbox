@@ -160,15 +160,24 @@ public sealed partial class McpPage : Page
         if (_session?.IsRunning == true)
         {
             StartStopBtn.IsEnabled = false;
+
+            if (_session.Config.Name == config.Name)
+            {
+                await _session.StopAsync();
+                _session = null;
+                UpdateStatus(config);
+                return;
+            }
+
+            // 运行中的是另一个配置：先停掉旧会话，再继续为当前选中配置创建并启动
             await _session.StopAsync();
             _session = null;
-            UpdateStatus(config);
-            return;
         }
 
         if (_session == null || _session.Config.Name != config.Name)
         {
-            _session?.DisposeAsync().AsTask().Wait();
+            if (_session != null)
+                await _session.DisposeAsync();
             _session = new McpSessionService(config);
             _session.LogLine += line => DispatcherQueue.TryEnqueue(() => AppendLog(line));
             _session.StateChanged += () => DispatcherQueue.TryEnqueue(() => UpdateStatus(config));
