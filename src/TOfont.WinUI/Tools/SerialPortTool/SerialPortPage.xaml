@@ -58,19 +58,23 @@
                     <ComboBoxItem>921600</ComboBoxItem>
                 </ComboBox>
 
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                    <ComboBox x:Name="DataBitsCombo" Header="数据位" Width="110">
+                <Grid ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="DataBitsCombo" Header="数据位" Grid.Column="0">
                         <ComboBoxItem>8</ComboBoxItem>
                         <ComboBoxItem>7</ComboBoxItem>
                         <ComboBoxItem>6</ComboBoxItem>
                         <ComboBoxItem>5</ComboBoxItem>
                     </ComboBox>
-                    <ComboBox x:Name="StopBitsCombo" Header="停止位" Width="110">
+                    <ComboBox x:Name="StopBitsCombo" Header="停止位" Grid.Column="1">
                         <ComboBoxItem>1</ComboBoxItem>
                         <ComboBoxItem>1.5</ComboBoxItem>
                         <ComboBoxItem>2</ComboBoxItem>
                     </ComboBox>
-                </StackPanel>
+                </Grid>
 
                 <ComboBox x:Name="ParityCombo" Header="校验位">
                     <ComboBoxItem>无</ComboBoxItem>
@@ -108,23 +112,31 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,6">
                             <TextBlock Text="接收区" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <ComboBox x:Name="ReceiveModeCombo" Header="模式" SelectedIndex="0" Width="120"
-                                SelectionChanged="OnReceiveModeChanged">
-                                <ComboBoxItem>HEX</ComboBoxItem>
-                                <ComboBoxItem>文本</ComboBoxItem>
-                            </ComboBox>
-                            <ComboBox x:Name="ReceiveCodingCombo" Header="编码" SelectedIndex="0" Width="110"
-                                SelectionChanged="OnReceiveCodingChanged">
-                                <ComboBoxItem>GBK</ComboBoxItem>
-                                <ComboBoxItem>UTF-8</ComboBoxItem>
-                                <ComboBoxItem>ASCII</ComboBoxItem>
-                                <ComboBoxItem>GB2312</ComboBoxItem>
-                                <ComboBoxItem>UTF-16LE</ComboBoxItem>
-                                <ComboBoxItem>UTF-16BE</ComboBoxItem>
-                                <ComboBoxItem>Big5</ComboBoxItem>
-                            </ComboBox>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Text="模式" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="ReceiveModeCombo" SelectedIndex="0" Width="100"
+                                    SelectionChanged="OnReceiveModeChanged">
+                                    <ComboBoxItem>HEX</ComboBoxItem>
+                                    <ComboBoxItem>文本</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Text="编码" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="ReceiveCodingCombo" SelectedIndex="0" Width="110"
+                                    SelectionChanged="OnReceiveCodingChanged">
+                                    <ComboBoxItem>GBK</ComboBoxItem>
+                                    <ComboBoxItem>UTF-8</ComboBoxItem>
+                                    <ComboBoxItem>ASCII</ComboBoxItem>
+                                    <ComboBoxItem>GB2312</ComboBoxItem>
+                                    <ComboBoxItem>UTF-16LE</ComboBoxItem>
+                                    <ComboBoxItem>UTF-16BE</ComboBoxItem>
+                                    <ComboBoxItem>Big5</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
                             <Button Content="清空" Click="OnClearReceive" VerticalAlignment="Center" />
                         </StackPanel>
                         <TextBox x:Name="ReceiveBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True"
@@ -142,22 +154,30 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,6">
                             <TextBlock Text="发送区" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <ComboBox x:Name="SendModeCombo" Header="模式" SelectedIndex="0" Width="120"
-                                SelectionChanged="OnSendModeChanged">
-                                <ComboBoxItem>HEX</ComboBoxItem>
-                                <ComboBoxItem>文本</ComboBoxItem>
-                            </ComboBox>
-                            <ComboBox x:Name="SendCodingCombo" Header="编码" SelectedIndex="0" Width="110">
-                                <ComboBoxItem>GBK</ComboBoxItem>
-                                <ComboBoxItem>UTF-8</ComboBoxItem>
-                                <ComboBoxItem>ASCII</ComboBoxItem>
-                                <ComboBoxItem>GB2312</ComboBoxItem>
-                                <ComboBoxItem>UTF-16LE</ComboBoxItem>
-                                <ComboBoxItem>UTF-16BE</ComboBoxItem>
-                                <ComboBoxItem>Big5</ComboBoxItem>
-                            </ComboBox>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Text="模式" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="SendModeCombo" SelectedIndex="0" Width="100"
+                                    SelectionChanged="OnSendModeChanged">
+                                    <ComboBoxItem>HEX</ComboBoxItem>
+                                    <ComboBoxItem>文本</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <TextBlock Text="编码" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="SendCodingCombo" SelectedIndex="0" Width="110">
+                                    <ComboBoxItem>GBK</ComboBoxItem>
+                                    <ComboBoxItem>UTF-8</ComboBoxItem>
+                                    <ComboBoxItem>ASCII</ComboBoxItem>
+                                    <ComboBoxItem>GB2312</ComboBoxItem>
+                                    <ComboBoxItem>UTF-16LE</ComboBoxItem>
+                                    <ComboBoxItem>UTF-16BE</ComboBoxItem>
+                                    <ComboBoxItem>Big5</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
                             <Button Content="清空" Click="OnClearSend" VerticalAlignment="Center" />
                         </StackPanel>
                         <TextBox x:Name="SendBox" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"

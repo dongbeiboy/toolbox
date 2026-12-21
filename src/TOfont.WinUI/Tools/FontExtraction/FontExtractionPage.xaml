@@ -48,19 +48,31 @@
                     <controls:NumberBox x:Name="ThresholdBox" Header="二值化阈值"
                         Value="128" Minimum="0" Maximum="255" SpinButtonPlacementMode="Inline" />
                     <TextBlock Text="裁剪 (可选)" FontWeight="SemiBold" />
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <controls:NumberBox x:Name="CropXBox" Header="X" Value="0" Minimum="0" Width="120" SpinButtonPlacementMode="Inline" />
-                        <controls:NumberBox x:Name="CropYBox" Header="Y" Value="0" Minimum="0" Width="120" SpinButtonPlacementMode="Inline" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <controls:NumberBox x:Name="CropWBox" Header="宽" PlaceholderText="原始" Width="120" SpinButtonPlacementMode="Inline" />
-                        <controls:NumberBox x:Name="CropHBox" Header="高" PlaceholderText="原始" Width="120" SpinButtonPlacementMode="Inline" />
-                    </StackPanel>
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:NumberBox x:Name="CropXBox" Header="X" Value="0" Minimum="0" Grid.Column="0" SpinButtonPlacementMode="Inline" />
+                        <controls:NumberBox x:Name="CropYBox" Header="Y" Value="0" Minimum="0" Grid.Column="1" SpinButtonPlacementMode="Inline" />
+                    </Grid>
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:NumberBox x:Name="CropWBox" Header="宽" PlaceholderText="原始" Grid.Column="0" SpinButtonPlacementMode="Inline" />
+                        <controls:NumberBox x:Name="CropHBox" Header="高" PlaceholderText="原始" Grid.Column="1" SpinButtonPlacementMode="Inline" />
+                    </Grid>
                     <TextBlock Text="缩放 (可选)" FontWeight="SemiBold" />
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <controls:NumberBox x:Name="ScaleWBox" Header="目标宽" PlaceholderText="原始" Width="120" SpinButtonPlacementMode="Inline" />
-                        <controls:NumberBox x:Name="ScaleHBox" Header="目标高" PlaceholderText="原始" Width="120" SpinButtonPlacementMode="Inline" />
-                    </StackPanel>
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:NumberBox x:Name="ScaleWBox" Header="目标宽" PlaceholderText="原始" Grid.Column="0" SpinButtonPlacementMode="Inline" />
+                        <controls:NumberBox x:Name="ScaleHBox" Header="目标高" PlaceholderText="原始" Grid.Column="1" SpinButtonPlacementMode="Inline" />
+                    </Grid>
                 </StackPanel>
 
                 <StackPanel x:Name="FontLibPanel" Spacing="6" Visibility="Collapsed">
