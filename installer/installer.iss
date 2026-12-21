@@ -36,6 +36,8 @@ AppName={#AppDisplayName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
+; 关闭自动追加默认目录名，目录浏览对话框才会显示「新建文件夹」按钮
+AppendDefaultDirName=no
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=Output
