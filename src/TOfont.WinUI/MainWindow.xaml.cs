@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using System.Diagnostics;
 using System.Text;
 using TOfont.WinUI.Framework;
@@ -17,9 +18,13 @@ public sealed partial class MainWindow : Window
 {
     private static MainWindow? _current;
 
+    private const double PaneOpenWidth = 200;
+    private const double PaneCompactWidth = 48;
+
     private bool _isActive = true;
     private bool _isDark;
     private bool _iconSet;
+    private Storyboard? _paneStoryboard;
     private readonly AccessibilitySettings _accessibility = new();
     private bool _isHighContrast;
     private Microsoft.UI.Xaml.XamlRoot? _subscribedXamlRoot;
@@ -74,6 +79,7 @@ public sealed partial class MainWindow : Window
         {
             RefreshTheme();
             UpdateTitleBar();
+            UpdatePaneToggleAutomation();
             SubscribeXamlRoot();
             SetTitleBarDragRegion();
         };
@@ -234,10 +240,10 @@ public sealed partial class MainWindow : Window
         xamlRoot.Changed += (_, _) => SetTitleBarDragRegion();
     }
 
-    private void UpdatePaneToggleAutomation()
+    private void UpdatePaneToggleAutomation(bool? isOpen = null)
     {
         if (PaneToggleBtn == null || NavView == null) return;
-        var open = NavView.IsPaneOpen;
+        var open = isOpen ?? NavView.IsPaneOpen;
         AutomationProperties.SetName(PaneToggleBtn, open ? "折叠导航栏" : "展开导航栏");
         AutomationProperties.SetHelpText(PaneToggleBtn, open ? "左侧导航栏已展开，点击折叠" : "左侧导航栏已折叠，点击展开");
     }
@@ -306,9 +312,58 @@ public sealed partial class MainWindow : Window
     /// <summary>标题栏汉堡按钮：折叠/展开左侧导航。</summary>
     private void OnTogglePane(object sender, RoutedEventArgs e)
     {
-        NavView.IsPaneOpen = !NavView.IsPaneOpen;
-        UpdatePaneToggleAutomation();
+        var open = !NavView.IsPaneOpen;
+        NavView.IsPaneOpen = open;
+        AnimatePaneWidth(open ? PaneOpenWidth : PaneCompactWidth);
+        UpdatePaneToggleAutomation(open);
         SetTitleBarDragRegion();
+    }
+
+    /// <summary>
+    /// 与 NavigationView 内部侧栏动画同步调整占位列宽度。
+    /// WinUI SplitView 的 Inline 收起动画会先把内容按最终宽度布局再整体位移，
+    /// 导致右侧控件临时溢出并被裁剪；让内容随列宽逐帧重排可避免这种弹跳。
+    /// </summary>
+    private void AnimatePaneWidth(double targetWidth)
+    {
+        var currentWidth = PaneSizer.ActualWidth;
+        _paneStoryboard?.Stop();
+        if (currentWidth <= 0)
+            currentWidth = PaneSizer.Width;
+        PaneSizer.Width = targetWidth;
+
+        var keySpline = new KeySpline();
+        keySpline.ControlPoint1 = new Windows.Foundation.Point(0.0, 0.35);
+        keySpline.ControlPoint2 = new Windows.Foundation.Point(0.15, 1.0);
+
+        var animation = new DoubleAnimationUsingKeyFrames
+        {
+            EnableDependentAnimation = true,
+            FillBehavior = FillBehavior.Stop,
+        };
+        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame
+        {
+            KeyTime = TimeSpan.Zero,
+            Value = currentWidth,
+        });
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame
+        {
+            KeyTime = TimeSpan.FromSeconds(0.2),
+            Value = targetWidth,
+            KeySpline = keySpline,
+        });
+
+        Storyboard.SetTarget(animation, PaneSizer);
+        Storyboard.SetTargetProperty(animation, "Width");
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(animation);
+        storyboard.Completed += (_, _) =>
+        {
+            if (ReferenceEquals(_paneStoryboard, storyboard))
+                _paneStoryboard = null;
+        };
+        _paneStoryboard = storyboard;
+        storyboard.Begin();
     }
 
     private void SetWindowIcon()

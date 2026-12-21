@@ -6,30 +6,54 @@
     Title="TOfont">
 
     <Grid>
-        <controls:NavigationView x:Name="NavView" IsBackButtonVisible="Collapsed"
-            IsSettingsVisible="False" SelectionChanged="OnNavSelectionChanged"
-            PaneDisplayMode="Left"
-            IsPaneToggleButtonVisible="False"
-            OpenPaneLength="200"
-            Margin="0,48,0,0">
-            <controls:NavigationView.MenuItems>
-                <controls:NavigationViewItem Content="主页" Tag="home">
-                    <controls:NavigationViewItem.Icon>
-                        <controls:FontIcon Glyph="&#xE80F;" />
-                    </controls:NavigationViewItem.Icon>
-                </controls:NavigationViewItem>
-                <controls:NavigationViewItemSeparator />
-                <!-- 工具菜单项由 ToolCatalog 在代码中动态生成，见 MainWindow.xaml.cs -->
-            </controls:NavigationView.MenuItems>
-            <controls:NavigationView.FooterMenuItems>
-                <controls:NavigationViewItem Content="设置" Tag="settings">
-                    <controls:NavigationViewItem.Icon>
-                        <controls:FontIcon Glyph="&#xE713;" />
-                    </controls:NavigationViewItem.Icon>
-                </controls:NavigationViewItem>
-            </controls:NavigationView.FooterMenuItems>
-            <controls:Frame x:Name="ContentFrame" />
-        </controls:NavigationView>
+        <Grid x:Name="Shell" Margin="0,48,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <controls:NavigationView x:Name="NavView" Grid.ColumnSpan="2"
+                IsBackButtonVisible="Collapsed"
+                IsSettingsVisible="False" SelectionChanged="OnNavSelectionChanged"
+                PaneDisplayMode="Left"
+                IsPaneToggleButtonVisible="False"
+                IsPaneOpen="True"
+                OpenPaneLength="200"
+                CompactPaneLength="48">
+                <controls:NavigationView.Resources>
+                    <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+                </controls:NavigationView.Resources>
+                <controls:NavigationView.MenuItems>
+                    <controls:NavigationViewItem Content="主页" Tag="home">
+                        <controls:NavigationViewItem.Icon>
+                            <controls:FontIcon Glyph="&#xE80F;" />
+                        </controls:NavigationViewItem.Icon>
+                    </controls:NavigationViewItem>
+                    <controls:NavigationViewItemSeparator />
+                    <!-- 工具菜单项由 ToolCatalog 在代码中动态生成，见 MainWindow.xaml.cs -->
+                </controls:NavigationView.MenuItems>
+                <controls:NavigationView.FooterMenuItems>
+                    <controls:NavigationViewItem Content="设置" Tag="settings">
+                        <controls:NavigationViewItem.Icon>
+                            <controls:FontIcon Glyph="&#xE713;" />
+                        </controls:NavigationViewItem.Icon>
+                    </controls:NavigationViewItem>
+                </controls:NavigationView.FooterMenuItems>
+            </controls:NavigationView>
+
+            <!-- 用独立列控制内容区宽度：折叠时内容随列宽重排，右边距保持不动 -->
+            <Border x:Name="PaneSizer" Grid.Column="0" Width="200"
+                IsHitTestVisible="False" />
+
+            <Border x:Name="ContentHost" Grid.Column="1"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1,1,0,0"
+                CornerRadius="8,0,0,0">
+                <Frame x:Name="ContentFrame" />
+            </Border>
+        </Grid>
 
         <!-- Win11 风格标题区：左侧 App 图标 + 名称，右侧留白 -->
         <Grid x:Name="TitleBarArea" Height="48" VerticalAlignment="Top">
