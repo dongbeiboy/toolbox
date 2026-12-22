@@ -22,6 +22,7 @@ public sealed partial class FontAnimationPage : Page
 
     private AnimationProject _project = new(128, 64);
     private readonly ObservableCollection<FrameListItem> _frameItems = new();
+    private readonly AnimationHistory _history = new();
 
     private bool _ready;
     private bool _fontsLoaded;
@@ -35,8 +36,10 @@ public sealed partial class FontAnimationPage : Page
     private int _zoom = 4;
     private int _effectiveZoom = 4;
     private bool _eraseMode;
+    private bool _fillMode;
     private bool _boardGrid = true;
     private bool _boardInvert;
+    private bool _onionSkin;
     private bool _previewInvert;
 
     private bool _isDrawing;
@@ -45,6 +48,7 @@ public sealed partial class FontAnimationPage : Page
     private uint _activePointerId;
     private int _lastDrawX;
     private int _lastDrawY;
+    private byte[]? _strokeBefore;
 
     private DispatcherQueueTimer? _playTimer;
     private bool _isPlaying;
@@ -68,6 +72,8 @@ public sealed partial class FontAnimationPage : Page
         SyncDurationBox();
         UpdatePlaybackUi();
         RenderAll();
+        _history.Reset(_project, _currentIndex);
+        UpdateHistoryUi();
     }
 
     private AnimationFrame CurrentFrame =>
@@ -130,9 +136,98 @@ public sealed partial class FontAnimationPage : Page
         StatusText.Text =
             $"帧 {_currentIndex + 1}/{_project.FrameCount} · {_project.Width}×{_project.Height} · " +
             $"总时长 {_project.TotalDurationMs} ms · 当前帧 {frame.DurationMs} ms · 缩放 {_effectiveZoom}x";
+        var toolHint = _fillMode
+            ? "填充工具：左键填充连通区域 · 右键填充擦除"
+            : _eraseMode
+                ? "橡皮工具：左键/右键擦除"
+                : "画笔工具：左键绘制 · 右键擦除 · 按住拖动连续落点";
         BoardHintText.Text =
-            $"左键绘制 · 右键擦除 · 按住拖动连续落点 · 每格 {_effectiveZoom}×{_effectiveZoom} 像素 · " +
-            $"当前帧点亮 {frame.CountLitPixels()} 像素";
+            $"{toolHint} · 每格 {_effectiveZoom}×{_effectiveZoom} 像素 · 当前帧点亮 {frame.CountLitPixels()} 像素" +
+            (_onionSkin && _currentIndex > 0 ? " · 洋葱皮：显示上一帧" : "");
+    }
+
+    private void RecordHistory(string description)
+    {
+        _history.Record(_project, _currentIndex, description);
+        InvalidateExport();
+        UpdateHistoryUi();
+    }
+
+    private void InvalidateExport()
+    {
+        if (ExportBox == null) return;
+        if (ExportBox.Text.Length > 0)
+        {
+            ExportBox.Text = "";
+            ExportSummaryText.Text = "内容已变化，点击「生成」刷新导出";
+        }
+    }
+
+    private void UpdateHistoryUi()
+    {
+        if (!_ready) return;
+        var editing = !_isPlaying && !_stampBusy && !_isDrawing;
+        UndoBtn.IsEnabled = editing && _history.CanUndo;
+        RedoBtn.IsEnabled = editing && _history.CanRedo;
+    }
+
+    private void OnUndo(object sender, RoutedEventArgs e) => TryUndo();
+
+    private void OnRedo(object sender, RoutedEventArgs e) => TryRedo();
+
+    private void OnUndoAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (TryUndo()) args.Handled = true;
+    }
+
+    private void OnRedoAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (TryRedo()) args.Handled = true;
+    }
+
+    private bool TryUndo()
+    {
+        if (!_ready || _isPlaying || _stampBusy || _isDrawing || !_history.CanUndo)
+            return false;
+        var label = _history.UndoDescription ?? "操作";
+        var state = _history.Undo();
+        if (state == null)
+        {
+            UpdateHistoryUi();
+            return false;
+        }
+        ApplyHistoryState(state, $"已撤销：{label}");
+        return true;
+    }
+
+    private bool TryRedo()
+    {
+        if (!_ready || _isPlaying || _stampBusy || _isDrawing || !_history.CanRedo)
+            return false;
+        var label = _history.RedoDescription ?? "操作";
+        var state = _history.Redo();
+        if (state == null)
+        {
+            UpdateHistoryUi();
+            return false;
+        }
+        ApplyHistoryState(state, $"已重做：{label}");
+        return true;
+    }
+
+    private void ApplyHistoryState(AnimationHistoryState state, string message)
+    {
+        _strokeBefore = null;
+        _project = state.Project;
+        _currentIndex = Math.Clamp(state.CurrentIndex, 0, _project.FrameCount - 1);
+        ExportBox.Text = "";
+        ExportSummaryText.Text = "工程已更改，点击「生成」刷新导出";
+        UpdateCanvasControls();
+        RebuildFrameList();
+        SyncDurationBox();
+        UpdatePlaybackUi();
+        RenderAll();
+        SetMessage(message);
     }
 
     private void RenderAll()
@@ -229,6 +324,7 @@ public sealed partial class FontAnimationPage : Page
             _project.AddFrame(CurrentFrame.DurationMs);
             _currentIndex = _project.FrameCount - 1;
             AfterFramesChanged($"已新增帧 {_currentIndex + 1}");
+            RecordHistory("新增帧");
         }
         catch (Exception ex)
         {
@@ -245,6 +341,7 @@ public sealed partial class FontAnimationPage : Page
             _project.DuplicateFrame(_currentIndex);
             _currentIndex = source + 1;
             AfterFramesChanged($"已复制帧 {source + 1} → 帧 {_currentIndex + 1}");
+            RecordHistory("复制帧");
         }
         catch (Exception ex)
         {
@@ -263,6 +360,7 @@ public sealed partial class FontAnimationPage : Page
         if (_currentIndex >= _project.FrameCount)
             _currentIndex = _project.FrameCount - 1;
         AfterFramesChanged("已删除当前帧");
+        RecordHistory("删除帧");
     }
 
     private void OnMoveFrameUp(object sender, RoutedEventArgs e)
@@ -272,6 +370,7 @@ public sealed partial class FontAnimationPage : Page
         {
             _currentIndex--;
             AfterFramesChanged("当前帧已上移");
+            RecordHistory("上移帧");
         }
         else
         {
@@ -286,6 +385,7 @@ public sealed partial class FontAnimationPage : Page
         {
             _currentIndex++;
             AfterFramesChanged("当前帧已下移");
+            RecordHistory("下移帧");
         }
         else
         {
@@ -299,14 +399,21 @@ public sealed partial class FontAnimationPage : Page
         _project.ResetFrames();
         _currentIndex = 0;
         AfterFramesChanged("已清空帧列表（保留一帧空白帧）");
+        RecordHistory("清空帧列表");
     }
 
     private void OnClearFrame(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _isPlaying) return;
+        if (!_ready || _isPlaying || _stampBusy) return;
+        if (CurrentFrame.CountLitPixels() == 0)
+        {
+            SetMessage("当前帧已经是空白");
+            return;
+        }
         FrameEditor.Clear(CurrentFrame);
         RefreshFrameItem(_currentIndex);
         RenderAll();
+        RecordHistory("清空当前帧");
         SetMessage("已清空当前帧像素");
     }
 
@@ -401,6 +508,7 @@ public sealed partial class FontAnimationPage : Page
         RebuildFrameList();
         SyncDurationBox();
         RenderAll();
+        RecordHistory("调整画布尺寸");
         SetMessage($"画布已调整为 {width}×{height}（保留左上重叠区域）");
     }
 
@@ -441,7 +549,9 @@ public sealed partial class FontAnimationPage : Page
                 Background = (byte)(_boardInvert ? 242 : 18),
                 Foreground = (byte)(_boardInvert ? 24 : 255),
                 Grid = (byte)(_boardInvert ? 150 : 72),
-                ShowGrid = _boardGrid
+                ShowGrid = _boardGrid,
+                OnionFrame = _onionSkin && _currentIndex > 0 ? _project.Frames[_currentIndex - 1] : null,
+                OnionSkin = (byte)(_boardInvert ? 150 : 96)
             });
             FlushBitmap(ref _boardBitmap, BoardImage, img);
         }
@@ -492,14 +602,60 @@ public sealed partial class FontAnimationPage : Page
         if (!_ready) return;
         _boardGrid = BoardGridChk.IsChecked == true;
         _boardInvert = BoardInvertChk.IsChecked == true;
+        _onionSkin = OnionSkinChk.IsChecked == true;
         RenderBoard();
+        UpdateStatus();
     }
 
     private void OnEraseToggled(object sender, RoutedEventArgs e)
     {
         if (!_ready) return;
         _eraseMode = EraseToggle.IsChecked == true;
+        if (_eraseMode)
+        {
+            _fillMode = false;
+            FillToggle.IsChecked = false;
+        }
+        UpdateStatus();
         SetMessage(_eraseMode ? "橡皮模式：左键擦除，右键擦除" : "画笔模式：左键绘制，右键擦除");
+    }
+
+    private void OnFillToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        _fillMode = FillToggle.IsChecked == true;
+        if (_fillMode)
+        {
+            _eraseMode = false;
+            EraseToggle.IsChecked = false;
+        }
+        UpdateStatus();
+        SetMessage(_fillMode ? "填充模式：左键填充连通区域，右键填充擦除" : "画笔模式：左键绘制，右键擦除");
+    }
+
+    private void OnFitZoom(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _isPlaying) return;
+        var availableWidth = BoardScroll.ViewportWidth - 28;
+        var availableHeight = BoardScroll.ViewportHeight - 28;
+        if (availableWidth <= 0 || availableHeight <= 0)
+        {
+            SetMessage("窗口区域不可用，无法计算适应缩放");
+            return;
+        }
+        var fit = Math.Min(availableWidth / _project.Width, availableHeight / _project.Height);
+        var requested = Math.Clamp((int)Math.Floor(fit), AnimationFrameRenderer.MinScale, AnimationFrameRenderer.MaxScale);
+        var effective = ComputeEffectiveZoom(_project.Width, _project.Height, requested);
+        if (effective == _zoom)
+        {
+            RenderBoard();
+            UpdateStatus();
+        }
+        else
+        {
+            ZoomSlider.Value = effective;
+        }
+        SetMessage($"已适应窗口：缩放 {effective}x");
     }
 
     // ========== 指针绘制 ==========
@@ -514,10 +670,42 @@ public sealed partial class FontAnimationPage : Page
 
     private void OnBoardPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!_ready || _isPlaying || _isDrawing || _project.FrameCount == 0) return;
+        if (!_ready || _isPlaying || _stampBusy || _isDrawing || _project.FrameCount == 0) return;
         var point = e.GetCurrentPoint(BoardImage);
+        var isMouse = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse;
+
+        if (_fillMode)
+        {
+            bool fillValue;
+            if (isMouse)
+            {
+                if (point.Properties.IsRightButtonPressed) fillValue = false;
+                else if (point.Properties.IsLeftButtonPressed) fillValue = true;
+                else return;
+            }
+            else
+            {
+                fillValue = true;
+            }
+            if (!TryGetCell(point.Position, out var fx, out var fy)) return;
+            e.Handled = true;
+            var changed = FrameEditor.FloodFill(CurrentFrame, fx, fy, fillValue);
+            if (changed == 0)
+            {
+                SetMessage("目标区域已是相同状态");
+                return;
+            }
+            RefreshFrameItem(_currentIndex);
+            RenderBoard();
+            RenderPreview();
+            UpdateStatus();
+            RecordHistory(fillValue ? "填充" : "填充擦除");
+            SetMessage(fillValue ? $"已填充 {changed} 个像素" : $"已填充擦除 {changed} 个像素");
+            return;
+        }
+
         bool erase;
-        if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+        if (isMouse)
         {
             if (point.Properties.IsRightButtonPressed)
                 erase = true;
@@ -541,6 +729,7 @@ public sealed partial class FontAnimationPage : Page
         _hasLastDraw = true;
         _lastDrawX = gx;
         _lastDrawY = gy;
+        _strokeBefore = (byte[])CurrentFrame.Bitmap.Data.Clone();
         FrameEditor.DrawLine(CurrentFrame, gx, gy, gx, gy, !erase);
         RenderBoard();
         UpdateStatus();
@@ -621,6 +810,10 @@ public sealed partial class FontAnimationPage : Page
     private void CommitStroke()
     {
         if (!_ready) return;
+        var before = _strokeBefore;
+        _strokeBefore = null;
+        if (before != null && !CurrentFrame.Bitmap.Data.AsSpan().SequenceEqual(before))
+            RecordHistory(_drawErase ? "擦除" : "绘制");
         RefreshFrameItem(_currentIndex);
         RenderBoard();
         RenderPreview();
@@ -639,7 +832,7 @@ public sealed partial class FontAnimationPage : Page
 
     private void OnDurationChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
     {
-        if (!_ready || _updatingDurationBox || _isPlaying) return;
+        if (!_ready || _updatingDurationBox || _isPlaying || _stampBusy) return;
         if (double.IsNaN(args.NewValue))
         {
             SyncDurationBox();
@@ -647,6 +840,16 @@ public sealed partial class FontAnimationPage : Page
         }
         var value = Math.Clamp((int)Math.Round(args.NewValue),
             AnimationFrame.MinDurationMs, AnimationFrame.MaxDurationMs);
+        if (value == CurrentFrame.DurationMs)
+        {
+            if (Math.Abs(DurationBox.Value - value) > 0.001)
+            {
+                _updatingDurationBox = true;
+                try { DurationBox.Value = value; }
+                finally { _updatingDurationBox = false; }
+            }
+            return;
+        }
         CurrentFrame.DurationMs = value;
         RefreshFrameItem(_currentIndex);
         if (Math.Abs(DurationBox.Value - value) > 0.001)
@@ -656,7 +859,31 @@ public sealed partial class FontAnimationPage : Page
             finally { _updatingDurationBox = false; }
         }
         UpdateStatus();
+        RecordHistory("修改帧时长");
         SetMessage($"当前帧时长：{value} ms");
+    }
+
+    private void OnApplyDurationAll(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _isPlaying || _stampBusy) return;
+        var value = CurrentFrame.DurationMs;
+        var changed = false;
+        foreach (var frame in _project.Frames)
+        {
+            if (frame.DurationMs == value) continue;
+            frame.DurationMs = value;
+            changed = true;
+        }
+        if (!changed)
+        {
+            SetMessage($"所有帧已经是 {value} ms");
+            return;
+        }
+        RebuildFrameList();
+        SyncDurationBox();
+        UpdateStatus();
+        RecordHistory("批量设置帧时长");
+        SetMessage($"已将全部 {_project.FrameCount} 帧时长设为 {value} ms");
     }
 
     // ========== 播放 ==========
@@ -667,11 +894,13 @@ public sealed partial class FontAnimationPage : Page
         PlayPauseBtn.Content = _isPlaying ? "暂停" : "播放";
         StopBtn.IsEnabled = _isPlaying;
 
-        var editing = !_isPlaying;
+        var editing = !_isPlaying && !_stampBusy;
         FrameList.IsEnabled = editing;
         DurationBox.IsEnabled = editing;
         EraseToggle.IsEnabled = editing;
-        StampBtn.IsEnabled = editing && !_stampBusy;
+        FillToggle.IsEnabled = editing;
+        StampBtn.IsEnabled = editing;
+        ApplyDurationAllBtn.IsEnabled = editing;
         PrevFrameBtn.IsEnabled = editing && _project.FrameCount > 1;
         NextFrameBtn.IsEnabled = editing && _project.FrameCount > 1;
         AddFrameBtn.IsEnabled = editing;
@@ -687,6 +916,10 @@ public sealed partial class FontAnimationPage : Page
         CanvasHeightBox.IsEnabled = editing;
         SaveProjectBtn.IsEnabled = editing;
         LoadProjectBtn.IsEnabled = editing;
+        ExportPngBtn.IsEnabled = editing;
+        ExportGifBtn.IsEnabled = editing;
+        OnionSkinChk.IsEnabled = !_isPlaying;
+        UpdateHistoryUi();
     }
 
     private void OnPlayPause(object sender, RoutedEventArgs e)
@@ -868,6 +1101,9 @@ public sealed partial class FontAnimationPage : Page
         var bold = StampBoldChk.IsChecked == true;
         var italic = StampItalicChk.IsChecked == true;
         var clear = StampClearChk.IsChecked == true;
+        var center = StampCenterChk.IsChecked == true;
+        var offsetX = ReadClampedNumber(StampOffsetXBox, 0, -512, 512);
+        var offsetY = ReadClampedNumber(StampOffsetYBox, 0, -512, 512);
 
         var frameIndex = _currentIndex;
         var width = _project.Width;
@@ -875,14 +1111,17 @@ public sealed partial class FontAnimationPage : Page
         var token = _pageCts?.Token ?? CancellationToken.None;
 
         _stampBusy = true;
-        StampBtn.IsEnabled = false;
+        UpdatePlaybackUi();
         SetMessage("正在栅格化文字…");
         try
         {
             // 后台线程渲染到临时帧，完成后在 UI 线程校验并拷贝，避免与编辑/播放竞争
             var temp = new AnimationFrame(width, height);
-            var count = await Task.Run(() => AnimationTextStamper.Stamp(
-                temp, text, font, fontSize, bold, italic, 0, 0, clear), token);
+            var count = await Task.Run(() => center
+                ? AnimationTextStamper.StampCentered(temp, text, font, fontSize, bold, italic,
+                    offsetX, offsetY, clear, 1)
+                : AnimationTextStamper.Stamp(temp, text, font, fontSize, bold, italic,
+                    offsetX, offsetY, clear), token);
 
             if (token.IsCancellationRequested || !_loaded) return;
             if (_isPlaying || _currentIndex != frameIndex ||
@@ -894,7 +1133,8 @@ public sealed partial class FontAnimationPage : Page
             Buffer.BlockCopy(temp.Bitmap.Data, 0, _project.Frames[frameIndex].Bitmap.Data, 0, temp.Bitmap.Data.Length);
             RefreshFrameItem(frameIndex);
             RenderAll();
-            SetMessage($"已贴入 {count} 个字符（{font} {fontSize}px）");
+            RecordHistory(center ? "居中贴字" : "贴字");
+            SetMessage($"已{(center ? "居中" : "")}贴入 {count} 个字符（{font} {fontSize}px）");
         }
         catch (OperationCanceledException)
         {
@@ -907,7 +1147,7 @@ public sealed partial class FontAnimationPage : Page
         finally
         {
             _stampBusy = false;
-            if (_ready) StampBtn.IsEnabled = !_isPlaying;
+            if (_ready) UpdatePlaybackUi();
         }
     }
 
@@ -1026,9 +1266,82 @@ public sealed partial class FontAnimationPage : Page
         }
     }
 
+    private int SelectedPngScale
+    {
+        get
+        {
+            if (PngScaleCombo.SelectedItem is ComboBoxItem { Tag: string tag } &&
+                int.TryParse(tag, out var scale) &&
+                scale is >= AnimationImageExporter.MinPngScale and <= AnimationImageExporter.MaxPngScale)
+                return scale;
+            return 4;
+        }
+    }
+
+    private async void OnExportPng(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _isPlaying || _stampBusy) return;
+        var hwnd = MainWindow.GetHandle();
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            picker.FileTypeChoices.Add("PNG 图片", [".png"]);
+            picker.SuggestedFileName = $"{SelectedSymbolPrefix}_f{_currentIndex + 1:D3}";
+            var file = await picker.PickSaveFileAsync();
+            if (file == null || !_loaded) return;
+
+            var scale = SelectedPngScale;
+            var invert = _previewInvert;
+            var frame = CurrentFrame.Clone();
+            var bytes = await Task.Run(() => AnimationImageExporter.EncodePng(frame, scale, invert));
+            if (!_loaded) return;
+            await Windows.Storage.FileIO.WriteBytesAsync(file, bytes);
+            var summary = $"{frame.Width * scale}×{frame.Height * scale}，倍率 {scale}×{(invert ? "，反色" : "")}，{bytes.Length} 字节";
+            ImageExportSummaryText.Text = $"PNG 已导出：{summary}";
+            SetMessage($"已导出当前帧 PNG：{file.Path}");
+        }
+        catch (Exception ex)
+        {
+            if (_loaded) SetMessage($"导出 PNG 失败：{ex.Message}");
+        }
+    }
+
+    private async void OnExportGif(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _isPlaying || _stampBusy) return;
+        var hwnd = MainWindow.GetHandle();
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            picker.FileTypeChoices.Add("GIF 动画", [".gif"]);
+            picker.SuggestedFileName = $"{SelectedSymbolPrefix}_animation";
+            var file = await picker.PickSaveFileAsync();
+            if (file == null || !_loaded) return;
+
+            var snapshot = _project.Clone();
+            var invert = _previewInvert;
+            var loop = _loopEnabled();
+            var bytes = await Task.Run(() => AnimationImageExporter.EncodeGif(snapshot, invert, loop));
+            if (!_loaded) return;
+            await Windows.Storage.FileIO.WriteBytesAsync(file, bytes);
+            var summary = $"{snapshot.FrameCount} 帧，总时长 {snapshot.TotalDurationMs} ms，" +
+                $"{(loop ? "循环播放" : "单次播放")}，{snapshot.Width}×{snapshot.Height}{(invert ? "，反色" : "")}，{bytes.Length} 字节";
+            ImageExportSummaryText.Text = $"GIF 已导出：{summary}";
+            SetMessage($"已导出动画 GIF：{file.Path}");
+        }
+        catch (Exception ex)
+        {
+            if (_loaded) SetMessage($"导出 GIF 失败：{ex.Message}");
+        }
+    }
+
     private async void OnSaveProject(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _isPlaying) return;
+        if (!_ready || _isPlaying || _stampBusy) return;
         var hwnd = MainWindow.GetHandle();
         if (hwnd == IntPtr.Zero) return;
         try
@@ -1051,7 +1364,7 @@ public sealed partial class FontAnimationPage : Page
 
     private async void OnLoadProject(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _isPlaying) return;
+        if (!_ready || _isPlaying || _stampBusy) return;
         var hwnd = MainWindow.GetHandle();
         if (hwnd == IntPtr.Zero) return;
         try
@@ -1075,10 +1388,12 @@ public sealed partial class FontAnimationPage : Page
 
     private void ReplaceProject(AnimationProject project)
     {
+        _strokeBefore = null;
         _project = project;
         _currentIndex = 0;
         ExportBox.Text = "";
         ExportSummaryText.Text = "工程已更换，点击「生成」刷新导出";
+        _history.Reset(_project, _currentIndex);
         UpdateCanvasControls();
         RebuildFrameList();
         SyncDurationBox();

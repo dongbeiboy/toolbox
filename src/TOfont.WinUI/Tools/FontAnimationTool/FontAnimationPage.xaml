@@ -5,6 +5,10 @@
     xmlns:controls="using:Microsoft.UI.Xaml.Controls">
 
     <Grid>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="OnUndoAccelerator" />
+            <KeyboardAccelerator Key="Y" Modifiers="Control" Invoked="OnRedoAccelerator" />
+        </Grid.KeyboardAccelerators>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="244" />
             <ColumnDefinition Width="*" />
@@ -109,23 +113,35 @@
 
             <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal" Spacing="8" Padding="12,8" VerticalAlignment="Center">
+                    <Button x:Name="UndoBtn" Content="撤销" Click="OnUndo" IsEnabled="False"
+                        ToolTipService.ToolTip="撤销 (Ctrl+Z)" />
+                    <Button x:Name="RedoBtn" Content="重做" Click="OnRedo" IsEnabled="False"
+                        ToolTipService.ToolTip="重做 (Ctrl+Y)" />
+                    <Border Width="1" Height="20" Background="{ThemeResource DividerStrokeColorDefault}"
+                        VerticalAlignment="Center" Margin="2,0" />
                     <ToggleButton x:Name="EraseToggle" Content="橡皮" Click="OnEraseToggled"
                         ToolTipService.ToolTip="关闭时为画笔绘制，开启时为擦除；右键始终擦除" />
+                    <ToggleButton x:Name="FillToggle" Content="填充" Click="OnFillToggled"
+                        ToolTipService.ToolTip="油漆桶：左键填充连通区域，右键填充擦除" />
                     <TextBlock Text="缩放" VerticalAlignment="Center" FontSize="12"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <Slider x:Name="ZoomSlider" Minimum="1" Maximum="16" Value="4" StepFrequency="1"
                         Width="110" VerticalAlignment="Center" ValueChanged="OnZoomChanged" />
                     <TextBlock x:Name="ZoomLabel" Text="4x" VerticalAlignment="Center" MinWidth="36"
                         FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button x:Name="FitBtn" Content="适应" Click="OnFitZoom"
+                        ToolTipService.ToolTip="按当前窗口自动选择缩放" />
                     <CheckBox x:Name="BoardGridChk" Content="网格" IsChecked="True" Click="OnBoardOptionChanged"
                         MinWidth="0" />
                     <CheckBox x:Name="BoardInvertChk" Content="反色" Click="OnBoardOptionChanged" MinWidth="0" />
+                    <CheckBox x:Name="OnionSkinChk" Content="洋葱皮" Click="OnBoardOptionChanged" MinWidth="0"
+                        ToolTipService.ToolTip="以灰色叠加显示上一帧点亮像素，便于动画对齐" />
                     <Button x:Name="ClearFrameBtn" Content="清帧" Click="OnClearFrame"
                         ToolTipService.ToolTip="清空当前帧全部像素" />
                 </StackPanel>
             </ScrollViewer>
 
-            <ScrollViewer Grid.Row="1" Padding="12" HorizontalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="BoardScroll" Grid.Row="1" Padding="12" HorizontalScrollBarVisibility="Auto"
                 VerticalScrollBarVisibility="Auto" Background="#181A1F">
                 <Image x:Name="BoardImage" Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center"
                     PointerPressed="OnBoardPointerPressed"
@@ -181,6 +197,8 @@
                             <CheckBox x:Name="PreviewInvertChk" Grid.Column="1" Content="预览反色"
                                 Click="OnPreviewOptionChanged" MinWidth="0" VerticalAlignment="Bottom" Margin="0,0,0,4" />
                         </Grid>
+                        <Button x:Name="ApplyDurationAllBtn" Content="将当前时长应用到全部帧"
+                            HorizontalAlignment="Stretch" Click="OnApplyDurationAll" />
                     </StackPanel>
                 </Border>
 
@@ -205,6 +223,18 @@
                             <CheckBox x:Name="StampItalicChk" Content="斜体" MinWidth="0" />
                             <CheckBox x:Name="StampClearChk" Content="清空当前帧" IsChecked="True" MinWidth="0" />
                         </StackPanel>
+                        <CheckBox x:Name="StampCenterChk" Content="居中贴入（叠加下方偏移）" IsChecked="True"
+                            MinWidth="0" ToolTipService.ToolTip="按可见字形包围盒居中到画布" />
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <controls:NumberBox x:Name="StampOffsetXBox" Header="X 偏移" Value="0"
+                                Minimum="-512" Maximum="512" SpinButtonPlacementMode="Hidden" MinWidth="0" />
+                            <controls:NumberBox x:Name="StampOffsetYBox" Grid.Column="1" Header="Y 偏移" Value="0"
+                                Minimum="-512" Maximum="512" SpinButtonPlacementMode="Hidden" MinWidth="0" />
+                        </Grid>
                         <Button x:Name="StampBtn" Content="贴入当前帧" Click="OnStampText"
                             HorizontalAlignment="Stretch" />
                     </StackPanel>
@@ -236,6 +266,32 @@
                             <Button x:Name="SaveProjectBtn" Content="保存工程" Click="OnSaveProject" />
                             <Button x:Name="LoadProjectBtn" Content="加载工程" Click="OnLoadProject" />
                         </StackPanel>
+                        <Border Height="1" Margin="0,6,0,0" Background="{ThemeResource DividerStrokeColorDefault}" />
+                        <TextBlock Text="预览图导出" FontWeight="SemiBold" FontSize="13" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="PNG 倍率" VerticalAlignment="Center" FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ComboBox x:Name="PngScaleCombo" Grid.Column="1" SelectedIndex="2"
+                                HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="1×" Tag="1" />
+                                <ComboBoxItem Content="2×" Tag="2" />
+                                <ComboBoxItem Content="4×" Tag="4" />
+                                <ComboBoxItem Content="8×" Tag="8" />
+                            </ComboBox>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="ExportPngBtn" Content="当前帧 PNG" Click="OnExportPng"
+                                ToolTipService.ToolTip="按“预览反色”设置导出当前帧（最近邻放大）" />
+                            <Button x:Name="ExportGifBtn" Content="动画 GIF" Click="OnExportGif"
+                                ToolTipService.ToolTip="按各帧时长、“预览反色”与“循环”设置导出动画" />
+                        </StackPanel>
+                        <TextBlock x:Name="ImageExportSummaryText" FontSize="11" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="PNG 按最近邻放大；GIF 是否循环由“循环”复选框控制。" />
                     </StackPanel>
                 </Border>
 

@@ -22,6 +22,12 @@ public sealed class FrameRenderOptions
 
     /// <summary>是否绘制单元格网格线（仅 Scale ≥ 2 时生效）。</summary>
     public bool ShowGrid { get; init; }
+
+    /// <summary>可选洋葱皮帧：其点亮像素以 <see cref="OnionSkin"/> 灰度显示，当前帧像素会覆盖在其上。</summary>
+    public AnimationFrame? OnionFrame { get; init; }
+
+    /// <summary>洋葱皮灰度（0~255），默认 96；不受 Invert 交换影响。</summary>
+    public byte OnionSkin { get; init; } = 96;
 }
 
 /// <summary>渲染后的 BGRA 像素缓冲区及实际像素尺寸。</summary>
@@ -52,6 +58,11 @@ public static class AnimationFrameRenderer
                 $"缩放倍数必须在 {MinScale}~{MaxScale} 之间。");
         if (options.Invert && options.Background == options.Foreground)
             throw new ArgumentException("反色时背景色与前景色不能相同。", nameof(options));
+        if (options.OnionFrame is { } onion &&
+            (onion.Width != frame.Width || onion.Height != frame.Height))
+        {
+            throw new ArgumentException("洋葱皮帧尺寸必须与当前帧一致。", nameof(options));
+        }
 
         var scale = options.Scale;
         var pixelWidth = checked(frame.Width * scale);
@@ -68,6 +79,24 @@ public static class AnimationFrameRenderer
 
         var width = frame.Width;
         var height = frame.Height;
+
+        if (options.OnionFrame is { } onionFrame)
+        {
+            var onionColor = ToBgra(options.OnionSkin);
+            for (var gy = 0; gy < height; gy++)
+            {
+                for (var gx = 0; gx < width; gx++)
+                {
+                    if (!onionFrame.Bitmap.GetPixel(gx, gy))
+                        continue;
+                    var startX = gx * scale;
+                    var startRow = gy * scale;
+                    for (var row = 0; row < scale; row++)
+                        buffer.Slice((startRow + row) * pixelWidth + startX, scale).Fill(onionColor);
+                }
+            }
+        }
+
         for (var gy = 0; gy < height; gy++)
         {
             for (var gx = 0; gx < width; gx++)
