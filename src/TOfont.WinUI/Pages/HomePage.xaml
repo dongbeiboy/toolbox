@@ -14,6 +14,12 @@
 
                 <GridView x:Name="ToolGrid" SelectionMode="None" IsItemClickEnabled="True"
                     ItemClick="OnToolClick">
+                    <GridView.Resources>
+                        <!-- 关闭 GridViewItem 自带的方形悬停底色，改由卡片自身按圆角显示悬停层 -->
+                        <SolidColorBrush x:Key="GridViewItemBackgroundPointerOver" Color="Transparent" />
+                        <SolidColorBrush x:Key="GridViewItemBackgroundPressed" Color="Transparent" />
+                        <SolidColorBrush x:Key="GridViewItemPointerOverBorderBrush" Color="Transparent" />
+                    </GridView.Resources>
                     <GridView.ItemContainerStyle>
                         <Style TargetType="GridViewItem">
                             <Setter Property="Margin" Value="0,0,16,16" />
@@ -26,12 +32,22 @@
                             <Grid Width="220" Height="140" CornerRadius="10"
                                 Background="{ThemeResource CardBackgroundFillColorDefault}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefault}"
-                                BorderThickness="1">
+                                BorderThickness="1"
+                                PointerEntered="OnCardPointerEntered"
+                                PointerExited="OnCardPointerExited"
+                                Unloaded="OnCardUnloaded">
                                 <Grid.Resources>
                                     <Style TargetType="Grid">
                                         <Setter Property="CornerRadius" Value="10" />
                                     </Style>
                                 </Grid.Resources>
+                                <Border x:Name="CardHoverOverlay" CornerRadius="10"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    Opacity="0" IsHitTestVisible="False">
+                                    <Border.OpacityTransition>
+                                        <ScalarTransition Duration="0:0:0.1" />
+                                    </Border.OpacityTransition>
+                                </Border>
                                 <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center"
                                     Spacing="10" Margin="20,0,0,0">
                                     <FontIcon Glyph="{Binding Glyph}" FontSize="34" />
