@@ -124,7 +124,7 @@ public static class SvdCodeGenerator
                 var fieldPrefix = $"{prefix}_{CIdentifier(field.Name).ToUpperInvariant()}";
                 var fieldMask = SvdNumeric.FieldMask(field.BitOffset, field.BitWidth);
                 sb.AppendLine($"#define {fieldPrefix}_Pos ({field.BitOffset}U)");
-                sb.AppendLine($"#define {fieldPrefix}_Msk ({FormatValueLiteral(fieldMask, width)} << {fieldPrefix}_Pos)");
+                sb.AppendLine($"#define {fieldPrefix}_Msk ({FormatValueLiteral(fieldMask, width)})");
                 foreach (var ev in field.EnumeratedValues)
                 {
                     if (ev.IsDefault) continue;

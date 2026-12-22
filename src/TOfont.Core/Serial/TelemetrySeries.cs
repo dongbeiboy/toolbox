@@ -188,16 +188,19 @@ public sealed class TelemetrySeriesBuffer
         var start = snapshot.FirstTimestamp;
         if (!start.HasValue) return sb.ToString();
 
-        var rows = new List<(DateTimeOffset Timestamp, string Channel, double Value)>();
+        var rows = new List<(DateTimeOffset Timestamp, string Channel, int Sequence, double Value)>();
+        var sequence = 0;
         foreach (var channel in snapshot.Channels)
         {
             foreach (var point in channel.Points)
-                rows.Add((point.Timestamp, channel.Name, point.Value));
+                rows.Add((point.Timestamp, channel.Name, sequence++, point.Value));
         }
         rows.Sort((a, b) =>
         {
             var cmp = a.Timestamp.CompareTo(b.Timestamp);
-            return cmp != 0 ? cmp : string.CompareOrdinal(a.Channel, b.Channel);
+            if (cmp != 0) return cmp;
+            cmp = string.CompareOrdinal(a.Channel, b.Channel);
+            return cmp != 0 ? cmp : a.Sequence.CompareTo(b.Sequence);
         });
 
         foreach (var row in rows)

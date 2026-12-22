@@ -44,7 +44,8 @@ public sealed class McpArguments
     public bool IsEmpty => _isEmpty;
 
     public bool Has(string name) =>
-        !_isEmpty && _root.TryGetProperty(name, out _);
+        !_isEmpty && _root.TryGetProperty(name, out var value) &&
+        value.ValueKind != JsonValueKind.Null;
 
     public bool TryGet(string name, out JsonElement value)
     {

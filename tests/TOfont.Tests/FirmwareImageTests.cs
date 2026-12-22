@@ -843,6 +843,27 @@ public class FirmwareImageTests
         Assert.Equal(0x102UL, result.FirstDifferenceAddress);
     }
 
+    [Fact]
+    public void Diff_TopOfAddressSpace_DoesNotOverflow()
+    {
+        var top = 0xFFFFFFFFFFFFFFF0UL;
+        var a = FirmwareImage.FromBytes([0x11], top);
+        var b = FirmwareImage.FromBytes([0x22], top);
+        var result = FirmwareDiff.Compare(a, b, new FirmwareDiffOptions { BytesPerRow = 16 });
+        Assert.Equal(1, result.TotalDifferentBytes);
+        Assert.Equal(top, result.FirstDifferenceAddress);
+        var row = Assert.Single(result.Rows);
+        Assert.Equal(top, row.Address);
+        Assert.Equal(16, row.Left.Length);
+        Assert.Equal(16, row.Right.Length);
+        Assert.Equal(0x11, row.Left[0]);
+        Assert.Equal(0x22, row.Right[0]);
+
+        var dense = a.ToDenseBytes(top, 16, 0xFF);
+        Assert.Equal(0x11, dense[0]);
+        Assert.All(dense[1..], v => Assert.Equal(0xFF, v));
+    }
+
     // ---------- 校验/摘要 ----------
 
     [Fact]

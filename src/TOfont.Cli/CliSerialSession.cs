@@ -116,6 +116,11 @@ internal sealed class CliSerialSession : ISerialSession
         try
         {
             if (_port.IsOpen) _port.Close();
+            lock (_rxLock)
+            {
+                _rxQueue.Clear();
+                _droppedBytes = 0;
+            }
             return "";
         }
         catch (Exception ex)

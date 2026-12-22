@@ -116,14 +116,14 @@ public sealed class McpLoopbackServer : IDisposable
         try
         {
             if (tasks.Length > 0)
-                Task.WhenAll(tasks).Wait(TimeSpan.FromSeconds(2));
+                Task.WhenAll(tasks).Wait(TimeSpan.FromSeconds(1));
         }
         catch
         {
             // 客户端任务被取消/异常均忽略
         }
-        try { loop?.Wait(TimeSpan.FromSeconds(2)); } catch { }
-        try { _serialSession.Close(); } catch { }
+        try { loop?.Wait(TimeSpan.FromSeconds(1)); } catch { }
+        try { _serialSession.TryClose(TimeSpan.FromSeconds(1)); } catch { }
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)

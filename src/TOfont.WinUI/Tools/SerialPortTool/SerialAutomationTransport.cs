@@ -42,16 +42,32 @@ internal sealed class SerialAutomationTransport : IAutomationTransport
     /// <summary>串口关闭/页面卸载时终止接收等待，避免 ReadAsync 永久挂起。</summary>
     public void Complete(Exception? error = null) => _rx.Writer.TryComplete(error);
 
+    private const int SendChunkBytes = 256;
+
     public ValueTask SendAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var bytes = data.ToArray();
-        lock (_writeLock)
+        var sent = 0;
+        try
         {
-            if (!_port.IsOpen) throw new InvalidOperationException("串口未打开");
-            _port.Write(bytes, 0, bytes.Length);
+            lock (_writeLock)
+            {
+                if (!_port.IsOpen) throw new InvalidOperationException("串口未打开");
+                while (sent < bytes.Length)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var count = Math.Min(SendChunkBytes, bytes.Length - sent);
+                    _port.Write(bytes, sent, count);
+                    sent += count;
+                }
+            }
         }
-        _onTx?.Invoke(bytes);
+        finally
+        {
+            if (sent > 0)
+                _onTx?.Invoke(sent == bytes.Length ? bytes : bytes[..sent]);
+        }
         return ValueTask.CompletedTask;
     }
 

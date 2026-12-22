@@ -245,6 +245,8 @@ public static class TelemetryPlotRenderer
             using var path = new SKPath();
             var stride = Math.Max(1, points.Count / 1200);
             var started = false;
+            var drawnPoints = 0;
+            float singleX = 0, singleY = 0;
             for (var i = 0; i < points.Count; i += stride)
             {
                 var p = points[i];
@@ -260,6 +262,9 @@ public static class TelemetryPlotRenderer
                 {
                     path.LineTo(x, y);
                 }
+                drawnPoints++;
+                singleX = x;
+                singleY = y;
             }
             var last = points[^1];
             if (double.IsFinite(last.Value) && points.Count > 1 && stride > 1)
@@ -267,7 +272,14 @@ public static class TelemetryPlotRenderer
                 var x = MapX(last.Timestamp);
                 var y = MapY(last.Value);
                 if (started) path.LineTo(x, y);
-                else { path.MoveTo(x, y); started = true; }
+                else
+                {
+                    path.MoveTo(x, y);
+                    started = true;
+                    drawnPoints++;
+                    singleX = x;
+                    singleY = y;
+                }
             }
 
             if (!started) continue;
@@ -275,7 +287,15 @@ public static class TelemetryPlotRenderer
             paint.Color = TelemetryPalette.SkColorAt(c);
             paint.StrokeWidth = 2f;
             paint.IsAntialias = true;
-            canvas.DrawPath(path, paint);
+            if (drawnPoints == 1)
+            {
+                paint.Style = SKPaintStyle.Fill;
+                canvas.DrawCircle(singleX, singleY, 2.5f, paint);
+            }
+            else
+            {
+                canvas.DrawPath(path, paint);
+            }
         }
 
         // 无数据提示

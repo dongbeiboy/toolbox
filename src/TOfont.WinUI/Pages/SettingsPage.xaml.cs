@@ -21,6 +21,7 @@ public sealed partial class SettingsPage : Page
     private bool _syncingAdvanced;
     private bool _updatingMcpServerPort;
     private bool _updatingMcpServerToggle;
+    private bool _mcpServerBusy;
 
     public SettingsPage()
     {
@@ -201,37 +202,58 @@ public sealed partial class SettingsPage : Page
 
     // ========== TOfont MCP 服务 ==========
 
-    private void OnMcpServerToggled(object sender, RoutedEventArgs e)
+    private async void OnMcpServerToggled(object sender, RoutedEventArgs e)
     {
-        if (!_loaded || _updatingMcpServerToggle) return;
+        if (!_loaded || _updatingMcpServerToggle || _mcpServerBusy) return;
+        var enable = McpServerToggle.IsOn;
         App.ClearMcpStartupError();
         McpServerErrorText.Visibility = Visibility.Collapsed;
-        AppSettings.McpServerEnabled = McpServerToggle.IsOn;
-        SetMcpServerPortInputsEnabled(!McpServerToggle.IsOn);
-
-        if (McpServerToggle.IsOn)
+        AppSettings.McpServerEnabled = enable;
+        SetMcpServerPortInputsEnabled(!enable);
+        _mcpServerBusy = true;
+        McpServerToggle.IsEnabled = false;
+        try
         {
-            var error = App.StartMcpServer();
-            if (error.Length > 0)
+            if (enable)
+            {
+                var error = await Task.Run(() => App.StartMcpServer());
+                if (error.Length > 0)
+                {
+                    AppSettings.McpServerEnabled = false;
+                    _updatingMcpServerToggle = true;
+                    try { McpServerToggle.IsOn = false; }
+                    finally { _updatingMcpServerToggle = false; }
+                    SetMcpServerPortInputsEnabled(true);
+                    McpServerErrorText.Text = $"启动失败: {error}";
+                    McpServerErrorText.Visibility = Visibility.Visible;
+                    return;
+                }
+            }
+            else
+            {
+                await Task.Run(() => App.StopMcpServer());
+            }
+        }
+        catch (Exception ex)
+        {
+            if (enable)
             {
                 AppSettings.McpServerEnabled = false;
                 _updatingMcpServerToggle = true;
                 try { McpServerToggle.IsOn = false; }
                 finally { _updatingMcpServerToggle = false; }
                 SetMcpServerPortInputsEnabled(true);
-                McpServerErrorText.Text = $"启动失败: {error}";
+                McpServerErrorText.Text = $"启动失败: {ex.Message}";
                 McpServerErrorText.Visibility = Visibility.Visible;
-                UpdateMcpServerStatus();
-                SettingsStore.RequestSave();
-                return;
             }
         }
-        else
+        finally
         {
-            App.StopMcpServer();
+            _mcpServerBusy = false;
+            if (McpServerToggle != null) McpServerToggle.IsEnabled = true;
+            UpdateMcpServerStatus();
+            SettingsStore.RequestSave();
         }
-        UpdateMcpServerStatus();
-        SettingsStore.RequestSave();
     }
 
     private void SetMcpServerPortInputsEnabled(bool enabled)

@@ -598,6 +598,73 @@ public class McpToolTests
     }
 
     [Fact]
+    public void Tools_TreatExplicitNullOptionalArgumentsAsAbsent()
+    {
+        var handler = McpTestHelper.CreateHandler();
+        using (var doc = McpTestHelper.CallToolJson(handler, "crc_compute",
+                   """{"preset":"crc32","data":"313233343536373839","initial":null,"xorOut":null,"width":null}"""))
+        {
+            Assert.Equal("0xCBF43926", doc.RootElement.GetProperty("hex").GetString());
+        }
+
+        using var ws = new TempWorkspace();
+        var bin = ws.WriteBytes("null-opt.bin", [0xAA, 0xBB, 0xCC, 0xDD]);
+        var hex = ws.PathOf("null-opt.hex");
+        using (McpTestHelper.CallToolJson(handler, "firmware_convert", JsonSerializer.Serialize(
+                   new Dictionary<string, object?>
+                   {
+                       ["input"] = bin, ["output"] = hex, ["to"] = "hex", ["startAddress"] = null
+                   })))
+        {
+        }
+        Assert.True(File.Exists(hex));
+
+        var padded = ws.PathOf("null-opt-pad.bin");
+        using (McpTestHelper.CallToolJson(handler, "firmware_transform", JsonSerializer.Serialize(
+                   new Dictionary<string, object?>
+                   {
+                       ["input"] = bin, ["output"] = padded, ["to"] = "bin",
+                       ["operation"] = "pad", ["length"] = 6, ["endAddress"] = null, ["fill"] = 0xFF
+                   })))
+        {
+        }
+        Assert.Equal(new byte[] { 0xAA, 0xBB, 0xCC, 0xDD, 0xFF, 0xFF }, File.ReadAllBytes(padded));
+    }
+
+    [Fact]
+    public void CrcCompute_AppendToOutputFile_AndRejectsOversizedInlineHex()
+    {
+        var handler = McpTestHelper.CreateHandler();
+        using var ws = new TempWorkspace();
+        var small = ws.PathOf("small-appended.bin");
+        using (var doc = McpTestHelper.CallToolJson(handler, "crc_compute",
+                   JsonSerializer.Serialize(new { preset = "crc16-modbus", data = "01 02 03", action = "append", output = small })))
+        {
+            var root = doc.RootElement;
+            Assert.True(File.Exists(small));
+            Assert.Equal("01 02 03", root.GetProperty("outputHex").GetString()![..8]);
+            Assert.Equal(small, root.GetProperty("output").GetString());
+            Assert.Equal(File.ReadAllBytes(small).Length, root.GetProperty("outputBytes").GetInt32());
+        }
+        Assert.Contains("已存在", McpTestHelper.AssertToolError(handler, "crc_compute",
+            JsonSerializer.Serialize(new { preset = "crc16-modbus", data = "01 02 03", action = "append", output = small })));
+
+        var largeBytes = new byte[700_000];
+        var large = ws.WriteBytes("large.bin", largeBytes);
+        var err = McpTestHelper.AssertToolError(handler, "crc_compute",
+            JsonSerializer.Serialize(new { preset = "crc32", file = large, action = "append" }));
+        Assert.Contains("output", err);
+        var largeOut = ws.PathOf("large-appended.bin");
+        using (var doc = McpTestHelper.CallToolJson(handler, "crc_compute",
+                   JsonSerializer.Serialize(new { preset = "crc32", file = large, action = "append", output = largeOut })))
+        {
+            Assert.False(doc.RootElement.TryGetProperty("outputHex", out _));
+            Assert.Contains("已写入", doc.RootElement.GetProperty("outputHexOmitted").GetString());
+        }
+        Assert.Equal(largeBytes.Length + 4, File.ReadAllBytes(largeOut).Length);
+    }
+
+    [Fact]
     public void CrcCompute_AppendAndVerify()
     {
         var handler = McpTestHelper.CreateHandler();
@@ -880,6 +947,10 @@ public class McpToolTests
             JsonSerializer.Serialize(new { input = bin, output = cropped, to = "bin", operation = "crop", start = 5, end = 5, overwrite = true })));
         Assert.Contains("只能提供", McpTestHelper.AssertToolError(handler, "firmware_transform",
             JsonSerializer.Serialize(new { input = bin, output = padded, to = "bin", operation = "pad", overwrite = true })));
+        var oversized = ws.PathOf("oversized.bin");
+        Assert.Contains("超过上限", McpTestHelper.AssertToolError(handler, "firmware_transform",
+            JsonSerializer.Serialize(new { input = bin, output = oversized, to = "bin", operation = "pad", length = 500_000_000UL })));
+        Assert.False(File.Exists(oversized));
         Assert.Contains("负数", McpTestHelper.AssertToolError(handler, "firmware_transform",
             JsonSerializer.Serialize(new { input = bin, output = shifted, to = "hex", operation = "shift", offset = -1, baseAddress = 0, overwrite = true })));
     }
@@ -1204,10 +1275,27 @@ public class McpToolTests
             Assert.Equal(6, doc.RootElement.GetProperty("bytes").GetInt32());
         }
 
+        // 多字节字符被 maxBytes 截断时保留解码状态，下次读取继续
+        foreach (var b in Encoding.UTF8.GetBytes("你好")) fake.ReceiveQueue.Enqueue(b);
+        using (var doc = McpTestHelper.CallToolJson(handler, "serial_read",
+                   """{"format":"text","encoding":"utf-8","maxBytes":4}"""))
+        {
+            Assert.Equal("你", doc.RootElement.GetProperty("data").GetString());
+            Assert.Equal(4, doc.RootElement.GetProperty("bytes").GetInt32());
+            Assert.Equal(2, doc.RootElement.GetProperty("remaining").GetInt32());
+        }
+        using (var doc = McpTestHelper.CallToolJson(handler, "serial_read",
+                   """{"format":"text","encoding":"utf-8","maxBytes":4}"""))
+        {
+            Assert.Equal("好", doc.RootElement.GetProperty("data").GetString());
+            Assert.Equal(2, doc.RootElement.GetProperty("bytes").GetInt32());
+        }
+
         using (var doc = McpTestHelper.CallToolJson(handler, "serial_close"))
         {
             Assert.False(doc.RootElement.GetProperty("open").GetBoolean());
         }
+        Assert.Contains("串口未打开", McpTestHelper.AssertToolError(handler, "serial_read", "{}"));
 
         // 参数校验 / 错误
         Assert.Contains("超出范围", McpTestHelper.AssertToolError(handler, "serial_open", """{"port":"COM3","baud":0}"""));
@@ -1386,6 +1474,30 @@ public class McpCliTests
         Assert.Equal(ExitCodes.Success, arrCode);
         Assert.Contains("unsigned char buf[] = {", arrOut);
 
+        var (jsonDumpCode, jsonDumpOut, _) = RunCli("data", "hexdump", "--data", "41 42", "--json");
+        Assert.Equal(ExitCodes.Success, jsonDumpCode);
+        using (var doc = JsonDocument.Parse(jsonDumpOut))
+        {
+            Assert.Equal("hexdump", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal(2, doc.RootElement.GetProperty("inputBytes").GetInt32());
+            Assert.Contains("41 42", doc.RootElement.GetProperty("dump").GetString());
+        }
+
+        var (jsonArrCode, jsonArrOut, _) = RunCli("data", "carray", "--data", "AA 55", "--name", "buf", "--json");
+        Assert.Equal(ExitCodes.Success, jsonArrCode);
+        using (var doc = JsonDocument.Parse(jsonArrOut))
+        {
+            Assert.Equal("carray", doc.RootElement.GetProperty("command").GetString());
+            Assert.Equal("buf", doc.RootElement.GetProperty("name").GetString());
+            Assert.Contains("unsigned char buf[] = {", doc.RootElement.GetProperty("code").GetString());
+        }
+
+        // 选项值恰为 -h / --help 时不应被当作帮助劫持
+        var (hijackCode, hijackOut, hijackErr) = RunCli("crc", "--preset", "crc32", "--data", "-h");
+        Assert.Equal(ExitCodes.Usage, hijackCode);
+        Assert.Equal("", hijackOut);
+        Assert.Contains("error:", hijackErr);
+
         // --output 写入 UTF-8 无 BOM 文件
         using var ws = new TempWorkspace();
         var outFile = ws.PathOf("out.txt");
@@ -1490,6 +1602,12 @@ public class McpCliTests
         Assert.Equal(ExitCodes.Success, RunCli("firmware", "pad", "--input", bin, "--length", "6", "--fill", "0",
             "--output", pad, "--to", "bin").Code);
         Assert.Equal(new byte[] { 0xAA, 0xBB, 0xCC, 0xDD, 0, 0 }, File.ReadAllBytes(pad));
+        var oversizedOut = ws.PathOf("oversized.bin");
+        var (oversizedCode, _, oversizedErr) = RunCli("firmware", "pad", "--input", bin, "--length", "500000000",
+            "--output", oversizedOut, "--to", "bin");
+        Assert.Equal(ExitCodes.Usage, oversizedCode);
+        Assert.Contains("超过上限", oversizedErr);
+        Assert.False(File.Exists(oversizedOut));
         Assert.Equal(ExitCodes.Usage, RunCli("firmware", "pad", "--input", bin, "--length", "6", "--end-address", "10",
             "--output", pad, "--to", "bin", "--overwrite").Code);
 

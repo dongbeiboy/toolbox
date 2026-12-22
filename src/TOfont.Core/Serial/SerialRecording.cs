@@ -233,7 +233,8 @@ public static class SerialRecordingFormat
                 {
                     if (!sawHeader) return false;
                     if (!root.TryGetProperty("t", out var tEl) || !tEl.TryGetDouble(out var t) ||
-                        double.IsNaN(t) || double.IsInfinity(t))
+                        !double.IsFinite(t) || t < 0 ||
+                        t > (DateTimeOffset.MaxValue - startedAt).TotalMilliseconds)
                         return false;
                     if (!root.TryGetProperty("dir", out var dirEl) || dirEl.ValueKind != JsonValueKind.String)
                         return false;
@@ -265,7 +266,14 @@ public static class SerialRecordingFormat
                     }
                     else
                     {
-                        timestamp = startedAt.AddMilliseconds(t);
+                        try
+                        {
+                            timestamp = startedAt.AddMilliseconds(t);
+                        }
+                        catch (ArgumentOutOfRangeException)
+                        {
+                            return false;
+                        }
                     }
                     recording.Chunks.Add(new SerialRecordChunk
                     {

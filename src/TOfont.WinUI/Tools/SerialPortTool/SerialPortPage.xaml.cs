@@ -214,15 +214,29 @@ public sealed partial class SerialPortPage : Page
         try
         {
             _serialPort.DataReceived -= OnDataReceived;
-            if (_serialPort.IsOpen) _serialPort.Close();
+            lock (_writeLock)
+            {
+                if (_serialPort.IsOpen) _serialPort.Close();
+            }
         }
         catch { }
+        ResetWorkbenchStreamState();
         _isOpen = false;
         OpenBtn.Content = "打开串口";
         PortStatus.Text = "未连接";
         StatusBar.Text = "串口已关闭";
         SetConfigEnabled(true);
         RefreshPorts();
+    }
+
+    private void ResetWorkbenchStreamState()
+    {
+        lock (_frameGate) _frameParser?.Reset();
+        _telemetryLines.Reset();
+        _telemetryCodec.Reset();
+        _debugDecoder.Reset();
+        _shellDecoder.Reset();
+        ResetReplayDecoders();
     }
 
     /// <summary>
@@ -348,10 +362,18 @@ public sealed partial class SerialPortPage : Page
     {
         if (sender is ComboBox combo)
         {
-            _debugDecoder = CreateCodec(SelectedCodingName(combo));
-            _telemetryCodec = CreateCodec(SelectedCodingName(combo));
+            var coding = SelectedCodingName(combo);
+            _debugDecoder = CreateCodec(coding);
+            _telemetryCodec = CreateCodec(coding);
+            _replayRxDecoder = CreateCodec(coding);
             _telemetryLines.Reset();
         }
+    }
+
+    private void OnSendCodingChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ComboBox combo)
+            _replayTxDecoder = CreateCodec(SelectedCodingName(combo));
     }
 
     private void OnShellCodingChanged(object sender, SelectionChangedEventArgs e)
@@ -735,9 +757,9 @@ public sealed partial class SerialPortPage : Page
             _rxTimerRunning = false;
             _pendingRx.Clear();
         }
-        _debugDecoder.Reset();
-        _shellDecoder.Reset();
-        _telemetryLines.Reset();
+        ResetWorkbenchStreamState();
+        if (ReplayPlayBtn != null) ReplayPlayBtn.Content = "播放";
+        if (ReplayProgressText != null) ReplayProgressText.Text = FormatReplayProgress(_replayer);
     }
 
     // ========== 文件选择辅助 ==========

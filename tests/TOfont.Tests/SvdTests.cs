@@ -257,11 +257,36 @@ public class SvdParserTests
         var cr3 = tim0.Registers[3];
         Assert.Equal(16, cr3.Size);
         Assert.Equal(0x1234UL, cr3.ResetValue);
+        Assert.Equal(0xFFFFUL, cr3.ResetMask);
         Assert.Equal(0x4000000CUL, cr3.AbsoluteAddress);
 
         var uartData = device.Peripherals[2].Registers[0];
         Assert.Equal(8, uartData.Size);
+        Assert.Equal(0xFFUL, uartData.ResetMask);
         Assert.Equal(0x40010010UL, uartData.AbsoluteAddress);
+    }
+
+    [Fact]
+    public void Parse_RejectsEnumValueOutsideFieldWidthAndFieldOutsideRegisterWidth()
+    {
+        const string overflowEnum = """
+            <device><peripherals><peripheral><name>P</name><baseAddress>0</baseAddress>
+            <registers><register><name>R</name><addressOffset>0</addressOffset>
+            <fields><field><name>F</name><bitOffset>4</bitOffset><bitWidth>4</bitWidth>
+            <enumeratedValues><enumeratedValue><name>E</name><value>0x20</value></enumeratedValue></enumeratedValues>
+            </field></fields></register></registers></peripheral></peripherals></device>
+            """;
+        var ex = Assert.Throws<SvdParseException>(() => SvdParser.Parse(overflowEnum));
+        Assert.Contains("超出字段位宽", ex.Message);
+
+        const string fieldTooWide = """
+            <device><peripherals><peripheral><name>P</name><baseAddress>0</baseAddress>
+            <registers><register><name>R</name><addressOffset>0</addressOffset><size>8</size>
+            <fields><field><name>F</name><bitOffset>8</bitOffset><bitWidth>1</bitWidth></field></fields>
+            </register></registers></peripheral></peripherals></device>
+            """;
+        var ex2 = Assert.Throws<SvdParseException>(() => SvdParser.Parse(fieldTooWide));
+        Assert.Contains("超出寄存器位宽", ex2.Message);
     }
 
     [Fact]
@@ -692,6 +717,8 @@ public class SvdValueDecoderTests
         Assert.Equal(0xF000000000000000UL, SvdNumeric.FieldMask(60, 4));
         Assert.Equal(ulong.MaxValue, SvdNumeric.FieldMask(0, 64));
         Assert.Equal(0UL, SvdNumeric.FieldMask(4, 64));
+        Assert.Equal("0x40000000", SvdNumeric.FormatAddress(0x40000000));
+        Assert.Equal("0x200000000", SvdNumeric.FormatAddress(0x200000000));
     }
 }
 
@@ -710,11 +737,11 @@ public class SvdCodeGeneratorTests
 
         Assert.Contains("#define TIM0_CR_RESET_VALUE (0x00000001UL)", code);
         Assert.Contains("#define TIM0_CR_EN_Pos (0U)", code);
-        Assert.Contains("#define TIM0_CR_EN_Msk (0x00000001UL << TIM0_CR_EN_Pos)", code);
+        Assert.Contains("#define TIM0_CR_EN_Msk (0x00000001UL)", code);
         Assert.Contains("#define TIM0_CR_MODE_Pos (1U)", code);
-        Assert.Contains("#define TIM0_CR_MODE_Msk (0x00000006UL << TIM0_CR_MODE_Pos)", code);
+        Assert.Contains("#define TIM0_CR_MODE_Msk (0x00000006UL)", code);
         Assert.Contains("#define TIM0_CR_PRE_Pos (4U)", code);
-        Assert.Contains("#define TIM0_CR_PRE_Msk (0x000000F0UL << TIM0_CR_PRE_Pos)", code);
+        Assert.Contains("#define TIM0_CR_PRE_Msk (0x000000F0UL)", code);
         Assert.Contains("#define TIM0_CR_EN_ENABLED (0x1UL << TIM0_CR_EN_Pos)", code);
         Assert.Contains("#define TIM0_CR_EN_DISABLED (0x0UL << TIM0_CR_EN_Pos)", code);
         Assert.DoesNotContain("RESERVED", code); // isDefault 枚举不生成宏
@@ -794,9 +821,9 @@ public class SvdCodeGeneratorTests
         var macros = SvdCodeGenerator.GenerateResetValueMacros(p, reg);
         Assert.Contains("#define TIM0_REG64_RESET_VALUE (0xFFFFFFFFFFFFFFFFULL)", macros);
         Assert.Contains("#define TIM0_REG64_FULL_Pos (0U)", macros);
-        Assert.Contains("#define TIM0_REG64_FULL_Msk (0xFFFFFFFFFFFFFFFFULL << TIM0_REG64_FULL_Pos)", macros);
+        Assert.Contains("#define TIM0_REG64_FULL_Msk (0xFFFFFFFFFFFFFFFFULL)", macros);
         Assert.Contains("#define TIM0_REG64_HI_Pos (56U)", macros);
-        Assert.Contains("#define TIM0_REG64_HI_Msk (0xFF00000000000000ULL << TIM0_REG64_HI_Pos)", macros);
+        Assert.Contains("#define TIM0_REG64_HI_Msk (0xFF00000000000000ULL)", macros);
         Assert.Contains("#define TIM0_REG64_HI_ALL_ONES (0xFFULL << TIM0_REG64_HI_Pos)", macros);
 
         // 全 1：FULL 走 |=；0x8000... 部分值走移位表达式，值为 64 位无符号常量

@@ -82,7 +82,9 @@ internal static class McpDataTools
                 ("xorOut", McpSchema.UInt64Like("自定义结果异或值，默认 0。")),
                 ("reflectIn", McpSchema.Boolean("自定义输入反射，默认 false。")),
                 ("reflectOut", McpSchema.Boolean("自定义输出反射，默认 false。")),
-                ("byteOrder", McpSchema.String("append/verify 时 CRC 字节序，默认 big（大端）。", enumValues: ["big", "little"]))));
+                ("byteOrder", McpSchema.String("append/verify 时 CRC 字节序，默认 big（大端）。", enumValues: ["big", "little"])),
+                ("output", McpSchema.String("可选：append 时把附加 CRC 后的完整数据写入该文件（结果过大时不会内联返回 HEX）。", minLength: 1, maxLength: 4096)),
+                ("overwrite", McpSchema.Boolean("output 已存在时是否覆盖，默认 false。"))));
 
         return McpTool.Sync("crc_compute",
             "计算 / 附加 / 校验 CRC：支持全部内置预设或自定义参数（宽度 1~64 位、多项式、初值、结果异或、输入/输出反射）。数据来自 data（HEX/文本）或 file（原始字节文件）。",
@@ -90,6 +92,9 @@ internal static class McpDataTools
             {
                 var action = args.GetEnum("action", ["compute", "append", "verify"], "compute");
                 var parameters = ResolveCrcParameters(args, out var algorithmName);
+                var outputPath = args.GetOptionalString("output", 4096, 1);
+                if (outputPath != null && action != "append")
+                    throw new McpToolException("output 仅适用于 action=append。");
 
                 var data = McpToolHelpers.ReadDataBytes(args, maxFileBytes: McpToolHelpers.MaxCrcFileBytes);
                 var byteOrder = args.GetEnum("byteOrder", ["big", "little"], "big");
@@ -110,12 +115,44 @@ internal static class McpDataTools
                     {
                         var crc = CrcCalculator.Compute(data, parameters);
                         var appended = CrcCalculator.Append(data, parameters, bigEndian);
+                        const int maxInlineBytes = (McpToolRegistry.MaxResultChars - 4096) / 3;
+                        string? outputFull = null;
+                        if (outputPath != null)
+                        {
+                            var inputPath = args.GetOptionalString("file", 4096, 1);
+                            outputFull = McpToolHelpers.RequireOutputPath(outputPath, args.GetBool("overwrite"), inputPath);
+                        }
                         result["inputBytes"] = data.Length;
                         result["crc"] = crc;
                         result["hex"] = CrcCalculator.FormatHex(crc, parameters.Width);
                         result["appendedBytes"] = appended.Length - data.Length;
                         result["outputLength"] = appended.Length;
-                        result["outputHex"] = DataInput.FormatHex(appended);
+                        if (outputFull != null)
+                        {
+                            try
+                            {
+                                File.WriteAllBytes(outputFull, appended);
+                            }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                throw new McpToolException($"写入输出文件失败: {ex.Message}");
+                            }
+                            result["output"] = outputFull;
+                            result["outputBytes"] = appended.Length;
+                        }
+                        if (appended.Length <= maxInlineBytes)
+                        {
+                            result["outputHex"] = DataInput.FormatHex(appended);
+                        }
+                        else if (outputFull != null)
+                        {
+                            result["outputHexOmitted"] = $"结果过大（{appended.Length} 字节），已写入 output 文件。";
+                        }
+                        else
+                        {
+                            throw new McpToolException(
+                                $"append 结果 {appended.Length} 字节，内联 HEX 超过上限（约 {maxInlineBytes} 字节数据）；请设置 output 参数写入文件。");
+                        }
                         break;
                     }
                     case "verify":

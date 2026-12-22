@@ -109,10 +109,18 @@ public static partial class CliApp
         return full;
     }
 
+    private const long MaxFirmwareOutputBytes = 64L * 1024 * 1024;
+
+    private static void EnsureFirmwareDenseLimit(ulong span, string operation)
+    {
+        if (span > (ulong)MaxFirmwareOutputBytes)
+            throw new CliUsageException($"{operation} 输出跨度 {span} 字节，超过上限 {MaxFirmwareOutputBytes} 字节。");
+    }
+
     private static long SaveFirmwareOutputCli(string outputFull, FirmwareImage image, FirmwareFormat format,
         int bytesPerRecord, byte holeFill, SRecordAddressSize addressSize, ulong? startAddress)
     {
-        const long maxBytes = 64L * 1024 * 1024;
+        const long maxBytes = MaxFirmwareOutputBytes;
         if (format == FirmwareFormat.Binary && image.SpanBytes > (ulong)maxBytes)
             throw new InvalidOperationException($"BIN 输出需要展开跨度 {image.SpanBytes} 字节，超过上限 {maxBytes} 字节。");
         if (image.DataBytes > (ulong)maxBytes)
@@ -496,6 +504,7 @@ public static partial class CliApp
                     break;
                 }
                 case "fill":
+                    EnsureFirmwareDenseLimit(image.SpanBytes, "fill_holes");
                     result = image.FillHoles((byte)opts.GetUlong("--fill", 0, 0, 255));
                     break;
                 default:
@@ -508,11 +517,14 @@ public static partial class CliApp
                     if (hasLength)
                     {
                         var length = opts.RequireUlong("--length", 1);
+                        EnsureFirmwareDenseLimit(length, "pad");
                         result = image.PadToLength(length, fill);
                     }
                     else
                     {
                         var endAddress = opts.RequireUlong("--end-address");
+                        if (endAddress > image.MinAddress)
+                            EnsureFirmwareDenseLimit(endAddress - image.MinAddress, "pad");
                         result = image.PadToEndAddress(endAddress, fill);
                     }
                     break;

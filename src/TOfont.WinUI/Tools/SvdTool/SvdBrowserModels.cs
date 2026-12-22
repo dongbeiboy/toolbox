@@ -9,7 +9,7 @@ public sealed class PeripheralListItem
     {
         Peripheral = peripheral;
         Name = peripheral.Name;
-        AddressText = $"基址 {SvdNumeric.ToHex(peripheral.BaseAddress, 32)}";
+        AddressText = $"基址 {SvdNumeric.FormatAddress(peripheral.BaseAddress)}";
         CountText = $"{peripheral.Registers.Count} 寄存器";
     }
 
@@ -27,7 +27,7 @@ public sealed class RegisterListItem
         Peripheral = peripheral;
         Register = register;
         Name = register.Name;
-        AddressText = $"{SvdNumeric.ToHex(register.AbsoluteAddress, 32)} (+{SvdNumeric.ToHex(register.AddressOffset, 32)})";
+        AddressText = $"{SvdNumeric.FormatAddress(register.AbsoluteAddress)} (+{SvdNumeric.FormatAddress(register.AddressOffset)})";
         var access = string.IsNullOrWhiteSpace(register.Access) ? "—" : register.Access!;
         SubText = $"{register.Size} 位 · {access} · {register.Fields.Count} 位域";
     }
@@ -49,9 +49,9 @@ public sealed class SearchListItem
         Name = result.Name;
         Subtitle = result.Kind switch
         {
-            SvdSearchKind.Peripheral => $"基址 {SvdNumeric.ToHex(result.Peripheral.BaseAddress, 32)}",
-            SvdSearchKind.Register => $"{result.Peripheral.Name} · {SvdNumeric.ToHex(result.Register!.AbsoluteAddress, 32)}",
-            _ => $"{result.Peripheral.Name} / {result.Register!.Name} [{result.Field!.BitRangeText}] · {SvdNumeric.ToHex(result.Register.AbsoluteAddress, 32)}",
+            SvdSearchKind.Peripheral => $"基址 {SvdNumeric.FormatAddress(result.Peripheral.BaseAddress)}",
+            SvdSearchKind.Register => $"{result.Peripheral.Name} · {SvdNumeric.FormatAddress(result.Register!.AbsoluteAddress)}",
+            _ => $"{result.Peripheral.Name} / {result.Register!.Name} [{result.Field!.BitRangeText}] · {SvdNumeric.FormatAddress(result.Register.AbsoluteAddress)}",
         };
         Description = Clean(result.Description);
     }

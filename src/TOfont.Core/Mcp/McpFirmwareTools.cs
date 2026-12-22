@@ -76,6 +76,13 @@ internal static class McpFirmwareTools
         return FirmwareFile.Parse(bytes, format, baseAddress);
     }
 
+    private static void EnsureDenseLimit(ulong span, string operation)
+    {
+        if (span > (ulong)McpToolHelpers.MaxFirmwareFileBytes)
+            throw new McpToolException(
+                $"{operation} 输出跨度 {span} 字节，超过上限 {McpToolHelpers.MaxFirmwareFileBytes} 字节。");
+    }
+
     private static long SaveImage(string outputFullPath, FirmwareImage image, FirmwareFormat format,
         int bytesPerRecord, byte holeFill, SRecordAddressSize addressSize, ulong? startAddress)
     {
@@ -311,7 +318,7 @@ internal static class McpFirmwareTools
                     {
                         "shift" => FirmwareOperations.Relocate(image, args.RequireInt64("offset")),
                         "crop" => CropImage(image, args),
-                        "fill_holes" => image.FillHoles((byte)args.GetUInt64("fill", 0, 0, 255)),
+                        "fill_holes" => FillHolesImage(image, (byte)args.GetUInt64("fill", 0, 0, 255)),
                         _ => PadImage(image, args)
                     };
                 }
@@ -345,6 +352,12 @@ internal static class McpFirmwareTools
         return image.Crop(start, end);
     }
 
+    private static FirmwareImage FillHolesImage(FirmwareImage image, byte fill)
+    {
+        EnsureDenseLimit(image.SpanBytes, "fill_holes");
+        return image.FillHoles(fill);
+    }
+
     private static FirmwareImage PadImage(FirmwareImage image, McpArguments args)
     {
         var fill = (byte)args.GetUInt64("fill", 0, 0, 255);
@@ -355,9 +368,12 @@ internal static class McpFirmwareTools
         if (hasLength)
         {
             var length = args.RequireUInt64("length", 1);
+            EnsureDenseLimit(length, "pad");
             return image.PadToLength(length, fill);
         }
         var endAddress = args.RequireUInt64("endAddress");
+        if (endAddress > image.MinAddress)
+            EnsureDenseLimit(endAddress - image.MinAddress, "pad");
         return image.PadToEndAddress(endAddress, fill);
     }
 

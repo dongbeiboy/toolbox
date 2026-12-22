@@ -51,14 +51,30 @@ public static class SvdNumeric
         return prefix ? "0x" + text : text;
     }
 
+    /// <summary>格式化地址：32 位以内固定 8 位十六进制，超过 32 位时输出完整 64 位值。</summary>
+    public static string FormatAddress(ulong value)
+    {
+        return value > uint.MaxValue
+            ? "0x" + value.ToString("X", CultureInfo.InvariantCulture)
+            : "0x" + value.ToString("X8", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>
     /// 解析 CMSIS-SVD 数字：支持十进制、0x 十六进制、# 或 0b 二进制；忽略下划线。
     /// allowDontCare 为 true 时允许 x/X 作为"无关位"，definedMask 返回已定义位掩码。
     /// </summary>
-    public static bool TryParseNumber(string? text, bool allowDontCare, out ulong value, out ulong definedMask)
+    public static bool TryParseNumber(string? text, bool allowDontCare, out ulong value, out ulong definedMask) =>
+        TryParseNumber(text, allowDontCare, out value, out definedMask, out _);
+
+    /// <summary>
+    /// 解析 CMSIS-SVD 数字；hasDontCare 指示字面量中是否实际出现 x/X 无关位。
+    /// </summary>
+    public static bool TryParseNumber(string? text, bool allowDontCare, out ulong value, out ulong definedMask,
+        out bool hasDontCare)
     {
         value = 0UL;
         definedMask = 0UL;
+        hasDontCare = false;
         if (text is null) return false;
 
         var s = text.Trim().Replace("_", "");
@@ -101,15 +117,16 @@ public static class SvdNumeric
         var maxDigits = radix == 16 ? 16 : 64;
         if (len > maxDigits) return false;
 
-        var hasDontCare = allowDontCare && radix != 10 &&
-                          (s.IndexOf('x', start) >= 0 || s.IndexOf('X', start) >= 0);
+        var containsDontCare = allowDontCare && radix != 10 &&
+                               (s.IndexOf('x', start) >= 0 || s.IndexOf('X', start) >= 0);
+        hasDontCare = containsDontCare;
 
         ulong acc = 0;
         ulong mask = 0;
         for (var i = start; i < s.Length; i++)
         {
             var c = s[i];
-            if (hasDontCare && (c == 'x' || c == 'X'))
+            if (containsDontCare && (c == 'x' || c == 'X'))
             {
                 acc *= (ulong)radix;
                 mask *= (ulong)radix; // 无关位不加入 definedMask

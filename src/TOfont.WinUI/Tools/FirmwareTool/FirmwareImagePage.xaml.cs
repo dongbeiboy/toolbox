@@ -16,6 +16,7 @@ public sealed partial class FirmwareImagePage : Page
     private bool _busy;
     private bool _suppressSelection;
     private bool _uiReady;
+    private int _lastDiffCount;
 
     public FirmwareImagePage()
     {
@@ -202,16 +203,23 @@ public sealed partial class FirmwareImagePage : Page
         DiffLeftCombo.ItemsSource = labels;
         DiffRightCombo.ItemsSource = labels;
         var count = labels.Count;
+        var previousCount = _lastDiffCount;
+        _lastDiffCount = count;
         if (count == 0)
         {
             DiffLeftCombo.SelectedIndex = -1;
             DiffRightCombo.SelectedIndex = -1;
             return;
         }
-        DiffLeftCombo.SelectedIndex = Math.Clamp(left < 0 ? 0 : left, 0, count - 1);
-        DiffRightCombo.SelectedIndex = count == 1
-            ? 0
-            : Math.Clamp(right < 0 ? 1 : right, 0, count - 1);
+        var newLeft = Math.Clamp(left < 0 ? 0 : left, 0, count - 1);
+        var newRight = right < 0
+            ? (count > 1 ? 1 : 0)
+            : Math.Clamp(right, 0, count - 1);
+        // 从 0/1 个文件增加到至少 2 个时，避免 A/B 默认都指向第 1 个文件
+        if (count > 1 && previousCount < 2 && newLeft == 0 && newRight == 0)
+            newRight = 1;
+        DiffLeftCombo.SelectedIndex = newLeft;
+        DiffRightCombo.SelectedIndex = newRight;
     }
 
     private void LoadSelectedFileFields()

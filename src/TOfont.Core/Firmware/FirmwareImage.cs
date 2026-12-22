@@ -232,17 +232,20 @@ public sealed class FirmwareImage
         var buffer = new byte[length];
         Array.Fill(buffer, fill);
         if (length == 0 || IsEmpty) return buffer;
-        if (startAddress > ulong.MaxValue - (ulong)length)
+        UInt128 start = startAddress;
+        UInt128 end = start + (ulong)length;
+        if (end > (UInt128)ulong.MaxValue + 1)
             throw new ArgumentOutOfRangeException(nameof(startAddress), "地址范围溢出。");
-        var end = startAddress + (ulong)length;
         foreach (var segment in _segments)
         {
-            if (segment.EndAddress <= startAddress) continue;
-            if (segment.Address >= end) break;
-            var s = Math.Max(segment.Address, startAddress);
-            var e = Math.Min(segment.EndAddress, end);
-            var sourceOffset = checked((int)(s - segment.Address));
-            var destOffset = checked((int)(s - startAddress));
+            UInt128 segmentStart = segment.Address;
+            UInt128 segmentEnd = segment.EndAddress;
+            if (segmentEnd <= start) continue;
+            if (segmentStart >= end) break;
+            var s = segmentStart > start ? segmentStart : start;
+            var e = segmentEnd < end ? segmentEnd : end;
+            var sourceOffset = checked((int)(s - segmentStart));
+            var destOffset = checked((int)(s - start));
             var count = checked((int)(e - s));
             Buffer.BlockCopy(segment.Data, sourceOffset, buffer, destOffset, count);
         }

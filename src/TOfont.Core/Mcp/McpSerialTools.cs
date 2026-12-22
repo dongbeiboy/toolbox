@@ -14,12 +14,46 @@ internal static class McpSerialTools
 
     public static IEnumerable<McpTool> CreateTools()
     {
+        var readState = new SerialReadDecoderState();
         yield return CreateListPortsTool();
-        yield return CreateOpenTool();
-        yield return CreateCloseTool();
+        yield return CreateOpenTool(readState);
+        yield return CreateCloseTool(readState);
         yield return CreateStatusTool();
         yield return CreateSendTool();
-        yield return CreateReadTool();
+        yield return CreateReadTool(readState);
+    }
+
+    /// <summary>跨 serial_read 调用的增量解码状态：保留被截断的多字节字符尾部字节。</summary>
+    private sealed class SerialReadDecoderState
+    {
+        private readonly object _gate = new();
+        private SerialTextCodec? _codec;
+        private string? _encodingName;
+
+        public string Decode(string encodingName, byte[] data)
+        {
+            lock (_gate)
+            {
+                if (_codec is null || !string.Equals(_encodingName, encodingName, StringComparison.OrdinalIgnoreCase))
+                {
+                    var encoding = SerialTextCodec.Resolve(encodingName)
+                                   ?? throw new McpToolException($"未知编码: {encodingName}");
+                    _codec = new SerialTextCodec(encoding);
+                    _encodingName = encodingName;
+                }
+                return _codec.Decode(data);
+            }
+        }
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _codec?.Reset();
+                _codec = null;
+                _encodingName = null;
+            }
+        }
     }
 
     private static ISerialSession RequireSerial(McpToolContext context)
@@ -64,7 +98,7 @@ internal static class McpSerialTools
             });
     }
 
-    private static McpTool CreateOpenTool()
+    private static McpTool CreateOpenTool(SerialReadDecoderState readState)
     {
         var schema = McpSchema.Object(["port"],
             ("port", McpSchema.String("串口名称，例如 COM3。", minLength: 1, maxLength: 128)),
@@ -95,11 +129,12 @@ internal static class McpSerialTools
                 var error = session.Open(port, baud, dataBits, stopBits, parity);
                 if (!string.IsNullOrEmpty(error))
                     throw new McpToolException($"打开串口失败: {error}");
+                readState.Reset();
                 return McpJson.Serialize(BuildStatus(session, "serial_open"));
             });
     }
 
-    private static McpTool CreateCloseTool()
+    private static McpTool CreateCloseTool(SerialReadDecoderState readState)
     {
         var schema = McpSchema.Object([]);
         return McpTool.Sync("serial_close",
@@ -110,6 +145,7 @@ internal static class McpSerialTools
                 var error = session.Close();
                 if (!string.IsNullOrEmpty(error))
                     throw new McpToolException($"关闭串口失败: {error}");
+                readState.Reset();
                 return McpJson.Serialize(BuildStatus(session, "serial_close"));
             });
     }
@@ -172,7 +208,7 @@ internal static class McpSerialTools
             });
     }
 
-    private static McpTool CreateReadTool()
+    private static McpTool CreateReadTool(SerialReadDecoderState readState)
     {
         var schema = McpSchema.Object([],
             ("format", McpSchema.String("返回数据格式：hex（默认，空格分隔大写十六进制）/ text。", enumValues: ["hex", "text"])),
@@ -184,21 +220,30 @@ internal static class McpSerialTools
             schema, (args, ctx) =>
             {
                 var session = RequireSerial(ctx);
+                if (!session.IsOpen)
+                    throw new McpToolException("串口未打开，请先调用 serial_open。");
                 var format = args.GetEnum("format", ["hex", "text"], "hex");
                 var maxBytes = args.GetInt("maxBytes", 65536, 1, MaxReadBytes);
 
-                System.Text.Encoding? encoding = null;
+                string? encodingName = null;
                 if (format == "text")
                 {
-                    var encodingName = args.GetOptionalEnum("encoding", EncodingChoices) ?? "utf-8";
-                    encoding = SerialTextCodec.Resolve(encodingName)
-                               ?? throw new McpToolException($"未知编码: {encodingName}");
+                    encodingName = args.GetOptionalEnum("encoding", EncodingChoices) ?? "utf-8";
+                    if (SerialTextCodec.Resolve(encodingName) is null)
+                        throw new McpToolException($"未知编码: {encodingName}");
                 }
 
                 var received = session.DrainReceived(maxBytes);
-                var data = format == "text"
-                    ? encoding!.GetString(received.Data)
-                    : DataInput.FormatHex(received.Data);
+                string data;
+                if (format == "text")
+                {
+                    data = readState.Decode(encodingName!, received.Data);
+                }
+                else
+                {
+                    readState.Reset();
+                    data = DataInput.FormatHex(received.Data);
+                }
 
                 return McpJson.Serialize(new JsonObject
                 {

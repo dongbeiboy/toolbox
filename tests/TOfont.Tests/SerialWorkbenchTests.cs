@@ -141,9 +141,36 @@ public class SerialRecordingTests : IDisposable
         // 追加一行损坏数据，加载时应跳过而不是崩溃
         File.AppendAllText(path, "{not-json\n");
         File.AppendAllText(path, "{\"type\":\"chunk\",\"t\":30,\"dir\":\"rx\",\"hex\":\"ZZ\"}\n");
+        File.AppendAllText(path, "{\"type\":\"chunk\",\"t\":1e300,\"dir\":\"rx\",\"hex\":\"AA\"}\n");
+        File.AppendAllText(path, "{\"type\":\"chunk\",\"t\":-5,\"dir\":\"rx\",\"hex\":\"BB\"}\n");
         var tolerant = SerialRecordingFormat.Load(path);
         Assert.Equal(2, tolerant.Chunks.Count);
-        Assert.Equal(2, tolerant.SkippedLines);
+        Assert.Equal(4, tolerant.SkippedLines);
+    }
+
+    [Fact]
+    public void Recorder_FooterCountsChunksInEachSegment()
+    {
+        var basePath = Path.Combine(_tempDir, "footer.jsonl");
+        var start = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        using (var recorder = new SerialRecorder())
+        {
+            recorder.Start(basePath, maxSegmentBytes: 600, startedAt: start);
+            var payload = new byte[40];
+            for (var i = 0; i < 12; i++)
+                Assert.True(recorder.Record(SerialDirection.Rx, payload, 0, payload.Length,
+                    start.AddMilliseconds(i * 10)));
+            recorder.Stop();
+
+            foreach (var file in recorder.SegmentFiles)
+            {
+                var lines = File.ReadAllLines(file, Encoding.UTF8);
+                var chunkCount = lines.Count(l => l.Contains("\"type\":\"chunk\""));
+                var footer = lines.Last(l => l.Contains("\"type\":\"footer\""));
+                using var doc = JsonDocument.Parse(footer);
+                Assert.Equal(chunkCount, doc.RootElement.GetProperty("chunks").GetInt32());
+            }
+        }
     }
 
     [Fact]
@@ -519,6 +546,20 @@ public class TelemetryTests
     }
 
     [Fact]
+    public void SeriesBuffer_ExportCsv_PreservesOrderForEqualTimestamp()
+    {
+        var buffer = new TelemetrySeriesBuffer(100);
+        for (var i = 1; i <= 20; i++)
+            buffer.Add(new TelemetrySample("temp", i, T0));
+
+        var csv = buffer.ExportCsv();
+        var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(21, lines.Length);
+        for (var i = 1; i <= 20; i++)
+            Assert.Equal($"0.000,temp,{i}", lines[i]);
+    }
+
+    [Fact]
     public void PlotRenderer_ExportsPngAndComputesYRange()
     {
         var buffer = new TelemetrySeriesBuffer(100);
@@ -556,6 +597,30 @@ public class TelemetryTests
         Assert.Equal([0x89, 0x50, 0x4E, 0x47], emptyPng[..4]);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             TelemetryPlotRenderer.RenderPng(snapshot, new TelemetryPlotOptions { Width = 10 }));
+
+        var single = new TelemetrySeriesBuffer(10);
+        single.Add(new TelemetrySample("temp", 23, T0));
+        var singlePng = TelemetryPlotRenderer.RenderPng(single.Snapshot(), new TelemetryPlotOptions
+        {
+            Width = 320, Height = 180, ShowLegend = false
+        });
+        using var singleBitmap = SKBitmap.Decode(singlePng);
+        Assert.NotNull(singleBitmap);
+        var expected = TelemetryPalette.SkColorAt(0);
+        var foundPoint = false;
+        for (var y = 0; y < singleBitmap.Height && !foundPoint; y++)
+        {
+            for (var x = 0; x < singleBitmap.Width; x++)
+            {
+                var px = singleBitmap.GetPixel(x, y);
+                if (px.Red == expected.Red && px.Green == expected.Green && px.Blue == expected.Blue)
+                {
+                    foundPoint = true;
+                    break;
+                }
+            }
+        }
+        Assert.True(foundPoint, "单点通道应在导出的 PNG 中绘制标记点");
     }
 }
 

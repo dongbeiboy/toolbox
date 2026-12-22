@@ -511,6 +511,19 @@ public static partial class CliApp
         var startAddress = opts.GetUlong("--start-address", 0);
         var showAscii = !opts.Has("--no-ascii");
         var text = HexDumpFormatter.Format(data, bytesPerLine, startAddress, showAscii);
+        if (opts.Has("--json"))
+        {
+            return EmitCliOutput(FormatCliJson(new
+            {
+                command = "hexdump",
+                format = "hexdump",
+                inputBytes = data.Length,
+                bytesPerLine,
+                startAddress = "0x" + startAddress.ToString("X"),
+                ascii = showAscii,
+                dump = text
+            }), opts, stdout);
+        }
         return EmitCliOutput(text.Length == 0 ? "" : text + "\n", opts, stdout);
     }
 
@@ -536,6 +549,19 @@ public static partial class CliApp
         var bytesPerLine = opts.GetInt("--bytes-per-line", 12, 1, 64);
         var includeLength = !opts.Has("--no-length");
         var text = CArrayFormatter.Format(data, name, bytesPerLine, includeLength);
+        if (opts.Has("--json"))
+        {
+            return EmitCliOutput(FormatCliJson(new
+            {
+                command = "carray",
+                format = "c",
+                inputBytes = data.Length,
+                name,
+                bytesPerLine,
+                includeLength,
+                code = text
+            }), opts, stdout);
+        }
         return EmitCliOutput(text + "\n", opts, stdout);
     }
 }

@@ -114,6 +114,11 @@ public sealed class SerialPortCliService : IDisposable
         try
         {
             if (_port.IsOpen) _port.Close();
+            lock (_rxLock)
+            {
+                _rxQueue.Clear();
+                _droppedBytes = 0;
+            }
             return "";
         }
         catch (Exception ex)

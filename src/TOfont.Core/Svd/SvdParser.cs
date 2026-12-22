@@ -247,8 +247,10 @@ public static class SvdParser
                 case "resetValue":
                 {
                     var text = ReadElementText(r);
-                    reg.ResetValue = ParseNumber(text, $"寄存器 {RegisterLabel(reg)} 的 resetValue", r, out var definedMask, allowDontCare: true);
-                    reg.ResetMask ??= definedMask;
+                    reg.ResetValue = ParseNumber(text, $"寄存器 {RegisterLabel(reg)} 的 resetValue", r, out var definedMask,
+                        allowDontCare: true, out var hasDontCare);
+                    if (reg.ResetMask is null && hasDontCare)
+                        reg.ResetMask = definedMask;
                     reg.HasResetValue = true;
                     break;
                 }
@@ -349,11 +351,11 @@ public static class SvdParser
         ResolveFieldBitRange(field, reg, r, bitOffsetText, bitWidthText, lsbText, msbText, bitRangeText);
 
         // 枚举值必须落在字段位宽内
-        var fieldMask = field.Mask;
+        var fieldMax = SvdNumeric.MaskForWidth(field.BitWidth);
         foreach (var ev in field.EnumeratedValues)
         {
-            if (!ev.IsDefault && ev.Value > fieldMask)
-                throw Error($"位域 {FieldLabel(field)} 的枚举值 {ev.Name} = {ev.Value} 超出字段位宽（最大 0x{fieldMask:X}）。", r);
+            if (!ev.IsDefault && ev.Value > fieldMax)
+                throw Error($"位域 {FieldLabel(field)} 的枚举值 {ev.Name} = {ev.Value} 超出字段位宽（最大 0x{fieldMax:X}）。", r);
         }
 
         return field;
@@ -550,8 +552,12 @@ public static class SvdParser
     }
 
     private static ulong ParseNumber(string text, string what, XmlReader r, out ulong definedMask, bool allowDontCare)
+        => ParseNumber(text, what, r, out definedMask, allowDontCare, out _);
+
+    private static ulong ParseNumber(string text, string what, XmlReader r, out ulong definedMask, bool allowDontCare,
+        out bool hasDontCare)
     {
-        if (!SvdNumeric.TryParseNumber(text, allowDontCare, out var value, out definedMask))
+        if (!SvdNumeric.TryParseNumber(text, allowDontCare, out var value, out definedMask, out hasDontCare))
         {
             var kind = allowDontCare
                 ? "合法数值（十进制、0x 十六进制、#/0b 二进制，resetValue 允许 x 无关位）"
@@ -693,11 +699,16 @@ internal static class SvdResolver
                 reg.Access = p.Access;
             if (reg.ResetValue is not null && reg.ResetMask is null)
                 reg.ResetMask = SvdNumeric.MaskForWidth(reg.Size);
+            if (reg.ResetMask is not null)
+                reg.ResetMask &= SvdNumeric.MaskForWidth(reg.Size);
             if (reg.ResetValue is not null)
                 reg.ResetValue &= SvdNumeric.MaskForWidth(reg.Size);
 
             foreach (var field in reg.Fields)
             {
+                if (field.BitOffset < 0 || field.BitWidth < 1 || field.BitOffset + field.BitWidth > reg.Size)
+                    throw new SvdParseException(
+                        $"外设 {p.Name} 的寄存器 {reg.Name} 的位域 {field.Name} 位范围 [{field.BitOffset + field.BitWidth - 1}:{field.BitOffset}] 超出寄存器位宽 {reg.Size}。");
                 if (string.IsNullOrWhiteSpace(field.Access))
                     field.Access = reg.Access;
             }

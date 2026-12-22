@@ -168,7 +168,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="4">
                                 <TextBlock Text="编码" FontSize="12" VerticalAlignment="Center"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <ComboBox x:Name="SendCodingCombo" SelectedIndex="0" Width="110">
+                                <ComboBox x:Name="SendCodingCombo" SelectedIndex="0" Width="110"
+                                    SelectionChanged="OnSendCodingChanged">
                                     <ComboBoxItem>GBK</ComboBoxItem>
                                     <ComboBoxItem>UTF-8</ComboBoxItem>
                                     <ComboBoxItem>ASCII</ComboBoxItem>

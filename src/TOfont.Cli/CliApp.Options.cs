@@ -159,7 +159,7 @@ public static partial class CliApp
         return new CliOptionSet(values);
     }
 
-    private static bool IsHelpRequest(string[] args) => args.Any(a => a is "--help" or "-h");
+    private static bool IsHelpRequest(string[] args) => args.Length > 0 && args[0] is "--help" or "-h";
 
     private static int ParseIntOption(string name, string raw, int min, int max)
     {

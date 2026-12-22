@@ -164,7 +164,7 @@ public sealed class SerialRecorder : IDisposable
             try
             {
                 if (_writer != null)
-                    _writer.WriteLine(SerialRecordingFormat.BuildFooterLine(DateTimeOffset.UtcNow, _totalChunkCount));
+                    _writer.WriteLine(SerialRecordingFormat.BuildFooterLine(DateTimeOffset.UtcNow, _segmentChunkCount));
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or UnauthorizedAccessException)
             {

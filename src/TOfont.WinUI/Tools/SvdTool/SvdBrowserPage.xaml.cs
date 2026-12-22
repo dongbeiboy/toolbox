@@ -76,6 +76,8 @@ public sealed partial class SvdBrowserPage : Page
 
         CancelSearch();
         _searchTimer?.Stop();
+        SearchSummary.Visibility = Visibility.Collapsed;
+        ShowBrowseLists();
 
         // 页面实例会被主窗口缓存复用：离开时恢复控件状态
         LoadProgress.IsActive = false;
@@ -325,8 +327,8 @@ public sealed partial class SvdBrowserPage : Page
 
         DetailTitle.Text = $"{peripheral.Name} / {register.Name}";
         DetailSubtitle.Text =
-            $"外设基址 {SvdNumeric.ToHex(peripheral.BaseAddress, 32)} + 偏移 {SvdNumeric.ToHex(register.AddressOffset, 32)}";
-        DetailAddress.Text = SvdNumeric.ToHex(register.AbsoluteAddress, 32);
+            $"外设基址 {SvdNumeric.FormatAddress(peripheral.BaseAddress)} + 偏移 {SvdNumeric.FormatAddress(register.AddressOffset)}";
+        DetailAddress.Text = SvdNumeric.FormatAddress(register.AbsoluteAddress);
         DetailWidth.Text = $"{register.Size} 位";
         DetailAccess.Text = string.IsNullOrWhiteSpace(register.Access) ? "—" : register.Access!;
         DetailReset.Text = register.ResetValue is null
@@ -484,6 +486,13 @@ public sealed partial class SvdBrowserPage : Page
             return;
         }
 
+        if (!_isLoaded || _device is null)
+        {
+            CancelSearch();
+            ShowBrowseLists();
+            return;
+        }
+
         _searchTimer?.Stop();
         _searchTimer?.Start();
         SearchSummary.Text = "搜索中…";
@@ -500,7 +509,11 @@ public sealed partial class SvdBrowserPage : Page
     private async Task RunSearchAsync(string query)
     {
         var device = _device;
-        if (!_isLoaded || device is null) return;
+        if (!_isLoaded || device is null)
+        {
+            ShowBrowseLists();
+            return;
+        }
 
         _searchCts?.Cancel();
         _searchCts?.Dispose();
