@@ -1,3 +1,4 @@
+using TOfont.WinUI.Tools.DataToolsTool;
 using TOfont.WinUI.Tools.FontExtraction;
 using TOfont.WinUI.Tools.McpTool;
 using TOfont.WinUI.Tools.SerialPortTool;
@@ -41,6 +42,13 @@ public static class ToolCatalog
             Glyph = "\uE9D9",
             PageType = typeof(Dla16Page),
             IsEnabled = () => AppSettings.LogicAnalyzerEnabled
+        },
+        new()
+        {
+            Id = "data-tools",
+            Title = "数据与校验",
+            Glyph = "\uE8EF",
+            PageType = typeof(DataToolsPage)
         },
         // 未来新工具在此追加一行即可
     ];
