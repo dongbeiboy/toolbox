@@ -2,6 +2,7 @@ using TOfont.WinUI.Tools.DataToolsTool;
 using TOfont.WinUI.Tools.FontExtraction;
 using TOfont.WinUI.Tools.McpTool;
 using TOfont.WinUI.Tools.SerialPortTool;
+using TOfont.WinUI.Tools.SvdTool;
 
 namespace TOfont.WinUI.Framework;
 
@@ -49,6 +50,13 @@ public static class ToolCatalog
             Title = "数据与校验",
             Glyph = "\uE8EF",
             PageType = typeof(DataToolsPage)
+        },
+        new()
+        {
+            Id = "svd-browser",
+            Title = "SVD 寄存器",
+            Glyph = "\uE964",
+            PageType = typeof(SvdBrowserPage)
         },
         // 未来新工具在此追加一行即可
     ];

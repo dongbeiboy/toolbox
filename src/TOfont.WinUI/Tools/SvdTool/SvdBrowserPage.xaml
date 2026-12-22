@@ -1,0 +1,446 @@
+<Page
+    x:Class="TOfont.WinUI.Tools.SvdTool.SvdBrowserPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：标题与本机文件选择 -->
+        <Grid Padding="24,20,24,12" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Text="SVD 寄存器" FontSize="24" FontWeight="Bold" />
+                <TextBlock x:Name="DeviceSummary"
+                    Text="打开 CMSIS-SVD 文件以浏览外设、寄存器、位域，并解码数值、生成 C 代码。"
+                    FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ProgressRing x:Name="LoadProgress" Width="20" Height="20"
+                    IsActive="False" Visibility="Collapsed" />
+                <Button x:Name="OpenButton" Content="打开 SVD 文件" Click="OnOpenFile"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 主体三栏：外设/搜索 · 寄存器 · 详情/解码/代码 -->
+        <Grid Grid.Row="1" Margin="24,0,24,12" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="270" />
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左栏：全局搜索框 + 外设列表 / 搜索结果列表 -->
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <TextBox x:Name="SearchBox" PlaceholderText="搜索外设 / 寄存器 / 位域 / 地址"
+                    TextChanged="OnSearchTextChanged" />
+                <TextBlock x:Name="SearchSummary" Grid.Row="1" FontSize="11"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+
+                <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1" CornerRadius="8">
+                    <Grid>
+                        <!-- 外设列表（虚拟化） -->
+                        <ListView x:Name="PeripheralList" SelectionMode="Single" Padding="4"
+                            SelectionChanged="OnPeripheralSelectionChanged"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="10,6" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="2">
+                                        <Grid ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Text="{Binding CountText}" FontSize="11"
+                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                VerticalAlignment="Center" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding AddressText}" FontSize="11" FontFamily="Consolas"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <!-- 搜索结果列表（虚拟化） -->
+                        <ListView x:Name="SearchList" SelectionMode="Single" Padding="4" Visibility="Collapsed"
+                            SelectionChanged="OnSearchSelectionChanged"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="10,6" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="2">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Border Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                                CornerRadius="3" Padding="4,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding KindText}" FontSize="10"
+                                                    Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                                            </Border>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="11" FontFamily="Consolas"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Description}" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <TextBlock x:Name="PeripheralEmptyHint"
+                            Text="尚未加载 SVD 文件。&#x0a;点击右上角“打开 SVD 文件”开始浏览。"
+                            FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            TextWrapping="Wrap" TextAlignment="Center"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- 中栏：所选外设的寄存器列表（虚拟化） -->
+            <Grid Grid.Column="1" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock x:Name="RegisterHeader" Text="寄存器" FontWeight="SemiBold" FontSize="13"
+                    Margin="2,6,0,0" />
+                <Border Grid.Row="1" Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1" CornerRadius="8">
+                    <Grid>
+                        <ListView x:Name="RegisterList" SelectionMode="Single" Padding="4"
+                            SelectionChanged="OnRegisterSelectionChanged"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="10,6" />
+                                    <Setter Property="MinHeight" Value="0" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding AddressText}" FontSize="11" FontFamily="Consolas"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding SubText}" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                            TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock x:Name="RegisterEmptyHint" Text="请选择左侧外设"
+                            FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            TextWrapping="Wrap" TextAlignment="Center"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- 右栏：寄存器详情 / 位域表 / 值解码 / 代码生成 -->
+            <Border Grid.Column="2" Background="{ThemeResource CardBackgroundFillColorDefault}"
+                BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1" CornerRadius="8">
+                <Grid>
+                    <TextBlock x:Name="DetailEmptyHint"
+                        Text="选择外设与寄存器后，这里会显示寄存器详情、位域表、值解码与代码生成。"
+                        FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        TextWrapping="Wrap" TextAlignment="Center"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="32" />
+
+                    <ScrollViewer x:Name="DetailScroll" Visibility="Collapsed" Padding="16"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="14">
+                            <!-- 寄存器标题 -->
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="DetailTitle" FontSize="20" FontWeight="SemiBold"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="DetailSubtitle" FontSize="12" FontFamily="Consolas"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <!-- 基本信息 -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondary}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                                CornerRadius="6" Padding="12">
+                                <Grid ColumnSpacing="10" RowSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Text="地址" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="DetailAddress" Grid.Column="1" FontSize="12"
+                                        FontFamily="Consolas" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <TextBlock Text="宽度" Grid.Column="2" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="DetailWidth" Grid.Column="3" FontSize="12"
+                                        TextWrapping="Wrap" VerticalAlignment="Center" />
+
+                                    <TextBlock Grid.Row="1" Text="访问" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="DetailAccess" Grid.Row="1" Grid.Column="1" FontSize="12"
+                                        TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="复位值" FontSize="12"
+                                        VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="DetailReset" Grid.Row="1" Grid.Column="3" FontSize="12"
+                                        FontFamily="Consolas" TextWrapping="Wrap" VerticalAlignment="Center" />
+
+                                    <TextBlock Grid.Row="2" Text="描述" FontSize="12" VerticalAlignment="Top"
+                                        Margin="0,2,0,0"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    <TextBlock x:Name="DetailDescription" Grid.Row="2" Grid.Column="1"
+                                        Grid.ColumnSpan="3" FontSize="12" TextWrapping="Wrap"
+                                        VerticalAlignment="Top" Margin="0,2,0,0" />
+                                </Grid>
+                            </Border>
+
+                            <!-- 位域表 -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondary}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                                CornerRadius="6" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock x:Name="FieldsHeader" Text="位域" FontWeight="SemiBold" FontSize="14" />
+                                    <Grid ColumnSpacing="8" Padding="8,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="56" />
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="80" />
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="位区间" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="名称" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="2" Text="访问" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="3" Text="枚举值" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="4" Text="描述" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    </Grid>
+                                    <ListView x:Name="FieldList" SelectionMode="None" MaxHeight="240"
+                                        ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="8,4" />
+                                                <Setter Property="MinHeight" Value="0" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="56" />
+                                                        <ColumnDefinition Width="120" />
+                                                        <ColumnDefinition Width="80" />
+                                                        <ColumnDefinition Width="150" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding RangeText}" FontSize="12" FontFamily="Consolas" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
+                                                        FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding AccessText}" FontSize="12"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding EnumText}" FontSize="12"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="4" Text="{Binding Description}" FontSize="12"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                    <TextBlock x:Name="FieldsEmptyHint" Text="该寄存器未定义位域。"
+                                        FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 值解码 -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondary}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                                CornerRadius="6" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="值解码" FontWeight="SemiBold" FontSize="14" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ValueBox" PlaceholderText="输入 HEX（0x1A）或 DEC（26）"
+                                            FontFamily="Consolas" TextChanged="OnValueTextChanged" />
+                                        <Button Grid.Column="1" Content="复位值" Click="OnUseResetValue"
+                                            VerticalAlignment="Stretch" />
+                                    </Grid>
+                                    <TextBlock x:Name="ValueError" FontSize="12" TextWrapping="Wrap"
+                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                        Visibility="Collapsed" />
+                                    <TextBlock x:Name="ValueSummary" FontSize="12" FontFamily="Consolas"
+                                        TextWrapping="Wrap"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                    <Grid ColumnSpacing="8" Padding="8,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="100" />
+                                            <ColumnDefinition Width="48" />
+                                            <ColumnDefinition Width="120" />
+                                            <ColumnDefinition Width="110" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="字段" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="1" Text="位区间" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="2" Text="字段值" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="3" Text="掩码" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                        <TextBlock Grid.Column="4" Text="位段 / 枚举" FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                    </Grid>
+                                    <ListView x:Name="DecodeList" SelectionMode="None" MaxHeight="260"
+                                        ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="8,4" />
+                                                <Setter Property="MinHeight" Value="0" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="100" />
+                                                        <ColumnDefinition Width="48" />
+                                                        <ColumnDefinition Width="120" />
+                                                        <ColumnDefinition Width="110" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding FieldName}" FontSize="12"
+                                                        FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding RangeText}"
+                                                        FontSize="12" FontFamily="Consolas" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding RawText}"
+                                                        FontSize="12" FontFamily="Consolas"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding MaskText}"
+                                                        FontSize="12" FontFamily="Consolas"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                    <StackPanel Grid.Column="4" Spacing="1">
+                                                        <TextBlock Text="{Binding BinaryText}" FontSize="12"
+                                                            FontFamily="Consolas" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding EnumText}" FontSize="12"
+                                                            TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding EnumDescription}" FontSize="11"
+                                                            TextWrapping="Wrap"
+                                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                    <TextBlock x:Name="DecodeEmptyHint"
+                                        Text="输入寄存器值后，按位域拆分显示原始值、掩码、位段与枚举说明。"
+                                        FontSize="12" TextWrapping="Wrap"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 代码生成 -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorSecondary}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                                CornerRadius="6" Padding="12">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="生成代码" FontWeight="SemiBold" FontSize="14"
+                                            VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                            <ComboBox x:Name="CodeKindCombo" Width="170"
+                                                SelectionChanged="OnCodeKindChanged">
+                                                <ComboBoxItem Content="复位值宏定义" />
+                                                <ComboBoxItem Content="当前值宏定义" />
+                                                <ComboBoxItem Content="初始化赋值代码" />
+                                                <ComboBoxItem Content="读改写字段代码" />
+                                            </ComboBox>
+                                            <Button Content="复制" Click="OnCopyCode" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBox x:Name="CodeBox" IsReadOnly="True" AcceptsReturn="True"
+                                        TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12" Height="230"
+                                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                        ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 底部状态栏 -->
+        <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorSecondary}"
+            BorderBrush="{ThemeResource DividerStrokeColorDefault}" BorderThickness="0,1,0,0"
+            Padding="16,6">
+            <TextBlock x:Name="StatusBar" Text="就绪" FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextTrimming="CharacterEllipsis" />
+        </Border>
+    </Grid>
+</Page>
