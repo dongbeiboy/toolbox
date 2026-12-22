@@ -210,6 +210,45 @@
                             Text="显示「逻辑分析仪」工具。它依赖 MCP 管理：启用时会自动启用 MCP 管理，并在 MCP 配置中加入 dla-16（已有配置不会被覆盖）。" />
                     </StackPanel>
 
+                    <Border Height="1" Margin="0,4,0,0"
+                        Background="{ThemeResource DividerStrokeColorDefault}" />
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="TOfont MCP 服务" FontSize="16" FontWeight="SemiBold" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="把 TOfont 的字模/图片取模、CRC/数据工具、固件镜像、SVD 与串口能力通过本地回环 HTTP MCP 端点暴露给外部 agent。仅监听 127.0.0.1，默认关闭。" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <ToggleSwitch x:Name="McpServerToggle" Header="启用"
+                            OffContent="关闭" OnContent="运行中"
+                            Toggled="OnMcpServerToggled" />
+                        <NumberBox x:Name="McpServerPortBox" Header="端口" Minimum="1024" Maximum="65535"
+                            Value="8766" SpinButtonPlacementMode="Compact" Width="140"
+                            ValueChanged="OnMcpServerPortChanged" />
+                        <Button x:Name="McpServerRandomPortBtn" Content="随机"
+                            Click="OnMcpServerRandomPort" VerticalAlignment="Bottom" Margin="0,0,0,6"
+                            ToolTipService.ToolTip="随机选择一个本机空闲端口" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="McpServerStatusText" FontSize="13"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="未运行" />
+
+                    <TextBlock x:Name="McpServerErrorText" FontSize="12" TextWrapping="Wrap"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Visibility="Collapsed" />
+
+                    <TextBlock x:Name="McpServerEndpointText" FontFamily="Consolas" FontSize="12"
+                        TextWrapping="Wrap"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="端点: http://127.0.0.1:8766/mcp" />
+
+                    <TextBlock FontSize="12" TextWrapping="Wrap"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="连接说明：MCP Streamable HTTP，POST /mcp（默认 http://127.0.0.1:8766/mcp，Content-Type: application/json，JSON-RPC 2.0，支持 initialize / tools/list / tools/call，批量请求）；GET /health 为状态检查；下方端点地址随端口设置更新。串口工具使用独立会话，不影响串口页与 CLI 服务（8765）。命令行 stdio 用法：在 MCP 客户端中配置命令 TOfont.Cli 参数 mcp，即可通过 stdio 使用同一套工具。" />
+
                     <TextBlock x:Name="AdvancedHintText" FontSize="12" TextWrapping="Wrap"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
                 </StackPanel>

@@ -18,6 +18,12 @@ public partial class App : Application
     /// <summary>上次启动时自动开启 CLI 服务失败的原因（供设置页展示）</summary>
     public static string? CliStartupError { get; private set; }
 
+    /// <summary>TOfont MCP 回环 HTTP 服务（全局单例）。</summary>
+    public static McpLoopbackServer? McpServer { get; private set; }
+
+    /// <summary>上次启动时自动开启 MCP 服务失败的原因（供设置页展示）</summary>
+    public static string? McpStartupError { get; private set; }
+
     public App()
     {
         InitializeComponent();
@@ -55,6 +61,31 @@ public partial class App : Application
     }
 
     public static void ClearCliStartupError() => CliStartupError = null;
+
+    /// <summary>启动 TOfont MCP 回环 HTTP 服务。返回空串表示成功，否则返回错误信息。</summary>
+    public static string StartMcpServer()
+    {
+        StopMcpServer();
+        McpServer = new McpLoopbackServer(AppSettings.McpServerPort);
+        var error = McpServer.Start();
+        if (error.Length > 0)
+        {
+            McpServer.Dispose();
+            McpServer = null;
+        }
+        return error;
+    }
+
+    public static void StopMcpServer()
+    {
+        if (McpServer != null)
+        {
+            McpServer.Dispose();
+            McpServer = null;
+        }
+    }
+
+    public static void ClearMcpStartupError() => McpStartupError = null;
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
@@ -98,6 +129,19 @@ public partial class App : Application
                 Debug.WriteLine($"[TOfont] 自动启动 CLI 服务失败：{error}");
             }
         }
+
+        // 持久化的 TOfont MCP 服务开关：上次为开启状态则自动启动，失败回退为关闭
+        if (AppSettings.McpServerEnabled)
+        {
+            var error = StartMcpServer();
+            if (error.Length > 0)
+            {
+                AppSettings.McpServerEnabled = false;
+                McpStartupError = error;
+                SettingsStore.RequestSave();
+                Debug.WriteLine($"[TOfont] 自动启动 MCP 服务失败：{error}");
+            }
+        }
     }
 
     private void OnMainInstanceActivated(object? sender, AppActivationArguments args)
@@ -121,6 +165,16 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"[TOfont] 停止 MCP 会话失败：{ex.Message}");
+        }
+
+        try
+        {
+            // 停止 MCP 回环服务（释放端口与串口），在后台线程等待避免 UI 死锁
+            Task.Run(() => StopMcpServer()).Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[TOfont] 停止 MCP 服务失败：{ex.Message}");
         }
     }
 }

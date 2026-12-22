@@ -138,17 +138,25 @@ public sealed class SerialPortCliService : IDisposable
     }
 
     /// <summary>取走并清空接收队列，同时返回自上次读取以来因缓冲溢出丢弃的字节数。</summary>
-    public SerialReadResult DrainReceived()
+    public SerialReadResult DrainReceived() => DrainReceived(int.MaxValue);
+
+    /// <summary>
+    /// 取走至多 maxBytes 个字节（其余保留在队列中），同时返回丢弃计数与队列剩余字节数。
+    /// 供 MCP 串口工具按上限分段读取，避免一次性返回超大结果。
+    /// </summary>
+    public SerialReadResult DrainReceived(int maxBytes)
     {
+        if (maxBytes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxBytes), "maxBytes 必须大于 0");
         lock (_rxLock)
         {
-            var data = new byte[_rxQueue.Count];
-            var i = 0;
-            while (_rxQueue.Count > 0)
-                data[i++] = _rxQueue.Dequeue();
+            var take = Math.Min(maxBytes, _rxQueue.Count);
+            var data = new byte[take];
+            for (var i = 0; i < take; i++)
+                data[i] = _rxQueue.Dequeue();
             var dropped = _droppedBytes;
             _droppedBytes = 0;
-            return new SerialReadResult(data, dropped);
+            return new SerialReadResult(data, dropped, _rxQueue.Count);
         }
     }
 
@@ -162,5 +170,5 @@ public sealed class SerialPortCliService : IDisposable
     }
 }
 
-/// <summary>CLI /api/read 读取结果：数据 + 缓冲溢出丢弃字节数</summary>
-public sealed record SerialReadResult(byte[] Data, long DroppedBytes);
+/// <summary>CLI /api/read 读取结果：数据 + 缓冲溢出丢弃字节数（MCP 分段读取时附带剩余字节数）</summary>
+public sealed record SerialReadResult(byte[] Data, long DroppedBytes, int RemainingBytes = 0);
