@@ -1,6 +1,7 @@
 using TOfont.WinUI.Tools.FontExtraction;
 using TOfont.WinUI.Tools.McpTool;
 using TOfont.WinUI.Tools.SerialPortTool;
+using TOfont.WinUI.Tools.SvdTool;
 
 namespace TOfont.WinUI.Framework;
 
@@ -41,6 +42,13 @@ public static class ToolCatalog
             Glyph = "\uE9D9",
             PageType = typeof(Dla16Page),
             IsEnabled = () => AppSettings.LogicAnalyzerEnabled
+        },
+        new()
+        {
+            Id = "svd-browser",
+            Title = "SVD 寄存器",
+            Glyph = "\uE964",
+            PageType = typeof(SvdBrowserPage)
         },
         // 未来新工具在此追加一行即可
     ];
