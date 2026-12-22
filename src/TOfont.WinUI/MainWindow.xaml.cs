@@ -32,11 +32,22 @@ public sealed partial class MainWindow : Window
 
     private HomePage? _homePage;
     private SettingsPage? _settingsPage;
+    private object? _focusBeforePalette;
 
     public MainWindow()
     {
         _current = this;
         InitializeComponent();
+        ToolUsageStore.Load();
+        CommandPalette.CommandInvoked += OnPaletteCommandInvoked;
+        CommandPalette.CloseRequested += OnPaletteCloseRequested;
+        ToolUsageStore.PinnedChanged += OnToolUsagePinnedChanged;
+        ToolUsageStore.RecentChanged += OnToolUsageRecentChanged;
+        Closed += (_, _) =>
+        {
+            ToolUsageStore.PinnedChanged -= OnToolUsagePinnedChanged;
+            ToolUsageStore.RecentChanged -= OnToolUsageRecentChanged;
+        };
         SetWindowIcon();
         ExtendsContentIntoTitleBar = true;
         try { SystemBackdrop = new MicaBackdrop(); } catch { }
@@ -118,10 +129,12 @@ public sealed partial class MainWindow : Window
         }
         RebuildToolNavItems();
         _homePage?.RefreshTools();
+        CommandPalette?.Refresh();
     }
 
     private void RebuildToolNavItems()
     {
+        var selectedTag = (NavView.SelectedItem as NavigationViewItem)?.Tag as string;
         for (var i = NavView.MenuItems.Count - 1; i >= 0; i--)
         {
             if (NavView.MenuItems[i] is NavigationViewItem item &&
@@ -130,36 +143,204 @@ public sealed partial class MainWindow : Window
                 NavView.MenuItems.RemoveAt(i);
             }
         }
-        foreach (var tool in ToolCatalog.VisibleTools)
+        // 固定工具排在前面（保持固定顺序），其余保持目录顺序；不可见/禁用工具自动隐藏
+        foreach (var tool in ToolUsageStore.OrderTools(ToolCatalog.VisibleTools))
         {
-            NavView.MenuItems.Add(new NavigationViewItem
+            var pinned = ToolUsageStore.IsPinned(tool.Id);
+            var navItem = new NavigationViewItem
             {
-                Content = tool.Title,
                 Tag = tool.Id,
                 Icon = new FontIcon { Glyph = tool.Glyph }
-            });
+            };
+            if (pinned)
+            {
+                var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                content.Children.Add(new TextBlock
+                {
+                    Text = tool.Title,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                content.Children.Add(new FontIcon
+                {
+                    Glyph = "\uE735",
+                    FontSize = 10,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                navItem.Content = content;
+                AutomationProperties.SetName(navItem, $"{tool.Title}（已固定）");
+            }
+            else
+            {
+                navItem.Content = tool.Title;
+            }
+            NavView.MenuItems.Add(navItem);
         }
+        if (!string.IsNullOrEmpty(selectedTag))
+            SelectNavItemByTag(selectedTag);
+    }
+
+    private bool SelectNavItemByTag(string tag)
+    {
+        foreach (var item in NavView.MenuItems)
+        {
+            if (item is NavigationViewItem nvi && nvi.Tag is string t && t == tag)
+            {
+                if (!ReferenceEquals(NavView.SelectedItem, nvi))
+                    NavView.SelectedItem = nvi;
+                return true;
+            }
+        }
+        foreach (var item in NavView.FooterMenuItems)
+        {
+            if (item is NavigationViewItem nvi && nvi.Tag is string t && t == tag)
+            {
+                if (!ReferenceEquals(NavView.SelectedItem, nvi))
+                    NavView.SelectedItem = nvi;
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void NavigateTo(string tag)
     {
         if (_current == null) return;
-        foreach (var item in _current.NavView.MenuItems)
+        _current.SelectNavItemByTag(tag);
+    }
+
+    private void OnToolUsagePinnedChanged()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
         {
-            if (item is NavigationViewItem nvi && nvi.Tag is string t && t == tag)
-            {
-                _current.NavView.SelectedItem = nvi;
-                return;
-            }
+            DispatcherQueue.TryEnqueue(OnToolUsagePinnedChanged);
+            return;
         }
-        foreach (var item in _current.NavView.FooterMenuItems)
+        try
         {
-            if (item is NavigationViewItem nvi && nvi.Tag is string t && t == tag)
-            {
-                _current.NavView.SelectedItem = nvi;
-                return;
-            }
+            RebuildToolNavItems();
+            _homePage?.RefreshTools();
+            CommandPalette?.Refresh();
         }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[TOfont] 刷新固定工具失败：{ex.Message}");
+        }
+    }
+
+    private void OnToolUsageRecentChanged()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(OnToolUsageRecentChanged);
+            return;
+        }
+        CommandPalette?.Refresh();
+    }
+
+    private void OnCommandPaletteAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        ToggleCommandPalette();
+    }
+
+    private void ToggleCommandPalette()
+    {
+        if (CommandPalette.IsOpen)
+            CloseCommandPalette();
+        else
+            OpenCommandPalette();
+    }
+
+    private void OpenCommandPalette()
+    {
+        if (CommandPalette.IsOpen) return;
+        try
+        {
+            var xamlRoot = RootGrid.XamlRoot ?? Content?.XamlRoot;
+            _focusBeforePalette = xamlRoot != null
+                ? FocusManager.GetFocusedElement(xamlRoot)
+                : null;
+        }
+        catch
+        {
+            _focusBeforePalette = null;
+        }
+        CommandPalette.Open();
+        ClearTitleBarDragRectangles();
+    }
+
+    private void CloseCommandPalette()
+    {
+        if (!CommandPalette.IsOpen) return;
+        CommandPalette.Close();
+        SetTitleBarDragRegion();
+        RestoreFocusAfterPalette();
+    }
+
+    private void OnPaletteCloseRequested(object? sender, EventArgs e)
+    {
+        CloseCommandPalette();
+    }
+
+    private void OnPaletteCommandInvoked(object? sender, string tag)
+    {
+        if (string.IsNullOrEmpty(tag)) return;
+        var hadPalette = CommandPalette.IsOpen;
+        if (hadPalette)
+        {
+            CommandPalette.Close();
+            SetTitleBarDragRegion();
+        }
+        NavigateTo(tag);
+        if (hadPalette)
+            RestoreFocusAfterPalette();
+        else
+            _focusBeforePalette = null;
+    }
+
+    private void ClearTitleBarDragRectangles()
+    {
+        if (AppWindow == null) return;
+        try { AppWindow.TitleBar.SetDragRectangles(Array.Empty<Windows.Graphics.RectInt32>()); }
+        catch { }
+    }
+
+    private void RestoreFocusAfterPalette()
+    {
+        var previous = _focusBeforePalette;
+        _focusBeforePalette = null;
+        try
+        {
+            if (previous is Control control &&
+                IsInVisualTree(control, RootGrid) &&
+                control.Focus(FocusState.Programmatic))
+                return;
+        }
+        catch { }
+        try
+        {
+            if (ContentFrame.Focus(FocusState.Programmatic)) return;
+        }
+        catch { }
+        try
+        {
+            if (NavView.SelectedItem is Control selected &&
+                selected.Focus(FocusState.Programmatic))
+                return;
+        }
+        catch { }
+        try { ContentFrame.Focus(FocusState.Programmatic); } catch { }
+    }
+
+    private static bool IsInVisualTree(DependencyObject? element, DependencyObject root)
+    {
+        var current = element;
+        while (current != null)
+        {
+            if (ReferenceEquals(current, root)) return true;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return false;
     }
 
     private bool IsDark => _isDark;
@@ -253,6 +434,7 @@ public sealed partial class MainWindow : Window
         if (args.SelectedItem is NavigationViewItem item && item.Tag is string tag)
         {
             Page? target = null;
+            ToolDescriptor? selectedTool = null;
             switch (tag)
             {
                 case "home":
@@ -268,6 +450,7 @@ public sealed partial class MainWindow : Window
                     var tool = ToolCatalog.FindById(tag);
                     if (tool != null)
                     {
+                        selectedTool = tool;
                         if (!_pageCache.TryGetValue(tool.Id, out var page))
                         {
                             page = (Page)Activator.CreateInstance(tool.PageType)!;
@@ -278,7 +461,11 @@ public sealed partial class MainWindow : Window
                     break;
             }
             if (target != null && !ReferenceEquals(ContentFrame.Content, target))
+            {
                 ContentFrame.Content = target;
+                if (selectedTool != null)
+                    ToolUsageStore.RecordRecent(selectedTool.Id);
+            }
         }
     }
 

@@ -14,6 +14,12 @@
 
                 <GridView x:Name="ToolGrid" SelectionMode="None" IsItemClickEnabled="True"
                     ItemClick="OnToolClick">
+                    <GridView.Resources>
+                        <!-- 关闭 GridViewItem 自带的方形悬停底色，改由卡片自身按圆角显示悬停层 -->
+                        <SolidColorBrush x:Key="GridViewItemBackgroundPointerOver" Color="Transparent" />
+                        <SolidColorBrush x:Key="GridViewItemBackgroundPressed" Color="Transparent" />
+                        <SolidColorBrush x:Key="GridViewItemPointerOverBorderBrush" Color="Transparent" />
+                    </GridView.Resources>
                     <GridView.ItemContainerStyle>
                         <Style TargetType="GridViewItem">
                             <Setter Property="Margin" Value="0,0,16,16" />
@@ -26,12 +32,23 @@
                             <Grid Width="220" Height="140" CornerRadius="10"
                                 Background="{ThemeResource CardBackgroundFillColorDefault}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefault}"
-                                BorderThickness="1">
+                                BorderThickness="1"
+                                PointerEntered="OnCardPointerEntered"
+                                PointerExited="OnCardPointerExited"
+                                Unloaded="OnCardUnloaded"
+                                ContextRequested="OnCardContextRequested">
                                 <Grid.Resources>
                                     <Style TargetType="Grid">
                                         <Setter Property="CornerRadius" Value="10" />
                                     </Style>
                                 </Grid.Resources>
+                                <Border x:Name="CardHoverOverlay" CornerRadius="10"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                    Opacity="0" IsHitTestVisible="False">
+                                    <Border.OpacityTransition>
+                                        <ScalarTransition Duration="0:0:0.1" />
+                                    </Border.OpacityTransition>
+                                </Border>
                                 <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center"
                                     Spacing="10" Margin="20,0,0,0">
                                     <FontIcon Glyph="{Binding Glyph}" FontSize="34" />
@@ -41,6 +58,22 @@
                                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                     HorizontalAlignment="Right" VerticalAlignment="Center"
                                     Margin="0,0,16,0" />
+                                <Button HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Margin="0,8,8,0" Padding="4"
+                                    MinWidth="28" MinHeight="28"
+                                    Background="Transparent" BorderThickness="0"
+                                    Click="OnPinButtonClick"
+                                    ToolTipService.ToolTip="{Binding PinTooltip}"
+                                    AutomationProperties.Name="{Binding PinTooltip}">
+                                    <Grid>
+                                        <FontIcon Glyph="&#xE734;" FontSize="12"
+                                            Visibility="{Binding UnpinnedVisibility}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <FontIcon Glyph="&#xE735;" FontSize="12"
+                                            Visibility="{Binding PinnedVisibility}"
+                                            Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    </Grid>
+                                </Button>
                             </Grid>
                         </DataTemplate>
                     </GridView.ItemTemplate>
