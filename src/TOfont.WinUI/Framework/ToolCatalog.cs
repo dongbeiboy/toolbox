@@ -1,4 +1,5 @@
 using TOfont.WinUI.Tools.DataToolsTool;
+using TOfont.WinUI.Tools.FirmwareTool;
 using TOfont.WinUI.Tools.FontAnimationTool;
 using TOfont.WinUI.Tools.FontExtraction;
 using TOfont.WinUI.Tools.McpTool;
@@ -65,6 +66,13 @@ public static class ToolCatalog
             Title = "字模动画",
             Glyph = "\uE714",
             PageType = typeof(FontAnimationPage)
+        },
+        new()
+        {
+            Id = "firmware-image",
+            Title = "固件镜像",
+            Glyph = "\uE90F",
+            PageType = typeof(FirmwareImagePage)
         },
         // 未来新工具在此追加一行即可
     ];

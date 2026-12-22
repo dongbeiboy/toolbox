@@ -1,0 +1,209 @@
+<Page
+    x:Class="TOfont.WinUI.Tools.FirmwareTool.FirmwareImagePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="340" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="32" />
+        </Grid.RowDefinitions>
+
+        <!-- 左侧：文件列表与镜像操作 -->
+        <ScrollViewer Grid.Column="0" Padding="16" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12">
+
+                <Border CornerRadius="8" Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}"
+                    BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="固件镜像" FontWeight="SemiBold" FontSize="16" />
+                        <TextBlock Text="支持 Intel HEX / BIN / S-record (S19) 解析、互转与镜像运算，保留稀疏地址段信息。"
+                            TextWrapping="Wrap" FontSize="11"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="AddFilesBtn" Content="添加文件..." Click="OnAddFiles" />
+                            <Button Content="移除选中" Click="OnRemoveSelected" />
+                            <Button Content="清空" Click="OnClearFiles" />
+                        </StackPanel>
+
+                        <Border CornerRadius="4" BorderThickness="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefault}">
+                            <ListView x:Name="FileList" Height="120"
+                                SelectionMode="Single"
+                                SelectionChanged="OnFileSelectionChanged" />
+                        </Border>
+                        <TextBlock x:Name="FileCountText" Text="尚未加载文件" FontSize="11"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <Border CornerRadius="8" Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}"
+                    BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="选中文件设置" FontWeight="SemiBold" />
+                        <TextBox x:Name="BaseAddressBox" Header="基地址（BIN 起始 / HEX、S19 附加偏移）"
+                            PlaceholderText="0x00000000" />
+                        <TextBox x:Name="OffsetBox" Header="地址偏移（可负，如 0x100 或 -0x40）"
+                            PlaceholderText="0" />
+                        <Button Content="应用到选中文件" Click="OnApplyFileSettings" />
+                    </StackPanel>
+                </Border>
+
+                <Border CornerRadius="8" Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}"
+                    BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="镜像操作" FontWeight="SemiBold" />
+
+                        <ComboBox x:Name="OperationCombo" Header="操作" HorizontalAlignment="Stretch"
+                            SelectionChanged="OnOperationChanged">
+                            <ComboBoxItem>解析并查看信息</ComboBoxItem>
+                            <ComboBoxItem>合并文件</ComboBoxItem>
+                            <ComboBoxItem>偏移 / 重定位</ComboBoxItem>
+                            <ComboBoxItem>范围裁剪</ComboBoxItem>
+                            <ComboBoxItem>填充空洞</ComboBoxItem>
+                            <ComboBoxItem>补齐长度</ComboBoxItem>
+                            <ComboBoxItem>差异比较</ComboBoxItem>
+                            <ComboBoxItem>按区间拆分</ComboBoxItem>
+                        </ComboBox>
+
+                        <TextBlock x:Name="OperationHintText" TextWrapping="Wrap" FontSize="11"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                        <StackPanel x:Name="MergePanel" Spacing="6">
+                            <ComboBox x:Name="OverlapCombo" Header="重叠策略" SelectedIndex="0"
+                                HorizontalAlignment="Stretch">
+                                <ComboBoxItem>重叠报错</ComboBoxItem>
+                                <ComboBoxItem>后加载覆盖</ComboBoxItem>
+                                <ComboBoxItem>保留已有</ComboBoxItem>
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel x:Name="RelocatePanel" Spacing="6" Visibility="Collapsed">
+                            <TextBox x:Name="RelocateBox" Header="偏移量（选中文件）"
+                                PlaceholderText="如 0x100 或 -0x40" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="RangePanel" Spacing="6" Visibility="Collapsed">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="RangeStartBox" Header="起始地址" PlaceholderText="0x0" Grid.Column="0" />
+                                <TextBox x:Name="RangeEndBox" Header="结束地址（不含）" PlaceholderText="0x100" Grid.Column="1" />
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel x:Name="FillPanel" Spacing="6" Visibility="Collapsed">
+                            <TextBox x:Name="FillByteBox" Header="填充字节" Text="0xFF"
+                                PlaceholderText="0xFF 或 255" />
+                            <TextBox x:Name="TargetLengthBox" Header="目标长度（字节，自最小地址起）"
+                                PlaceholderText="如 0x40000" Visibility="Collapsed" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="DiffPanel" Spacing="6" Visibility="Collapsed">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="DiffLeftCombo" Header="文件 A" HorizontalAlignment="Stretch"
+                                    Grid.Column="0" />
+                                <ComboBox x:Name="DiffRightCombo" Header="文件 B" HorizontalAlignment="Stretch"
+                                    Grid.Column="1" />
+                            </Grid>
+                            <TextBox x:Name="DiffFillBox" Header="空洞填充字节" Text="0x00"
+                                PlaceholderText="0x00" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="SplitPanel" Spacing="6" Visibility="Collapsed">
+                            <TextBox x:Name="SplitRangesBox" Header="区间列表（起始-结束，结束不含）"
+                                PlaceholderText="如 0x0000-0x0100, 0x0200-0x0300"
+                                AcceptsReturn="True" MaxHeight="72" />
+                        </StackPanel>
+
+                        <Button x:Name="ExecuteBtn" Content="执行" Click="OnExecute"
+                            Style="{StaticResource AccentButtonStyle}" Margin="0,4,0,0" />
+
+                        <TextBlock Text="导出结果" FontWeight="SemiBold" Margin="0,4,0,0" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="ExportFormatCombo" SelectedIndex="0" HorizontalAlignment="Stretch"
+                                Grid.Column="0">
+                                <ComboBoxItem>BIN (.bin)</ComboBoxItem>
+                                <ComboBoxItem>Intel HEX (.hex)</ComboBoxItem>
+                                <ComboBoxItem>S19 (.s19)</ComboBoxItem>
+                            </ComboBox>
+                            <Button x:Name="ExportBtn" Content="导出..." Click="OnExport"
+                                IsEnabled="False" Grid.Column="1" />
+                        </Grid>
+                        <TextBox x:Name="ExportFillBox" Header="BIN 空洞填充字节" Text="0xFF"
+                            PlaceholderText="0xFF 或 255" />
+                        <TextBlock Text="BIN 导出用上方填充字节补齐空洞；多个拆分结果会提示选择文件夹。"
+                            TextWrapping="Wrap" FontSize="11"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 右侧：结果、段信息、日志 -->
+        <Grid Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefault}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="150" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Padding="12" Spacing="8">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="结果 / 段信息" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Content="复制结果" Click="OnCopyResult" />
+                </StackPanel>
+                <InfoBar x:Name="NoticeBar" IsOpen="False" IsClosable="True" />
+            </StackPanel>
+
+            <TextBox x:Name="ResultBox" Grid.Row="1" Margin="12,0,12,8"
+                IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                FontFamily="Consolas" FontSize="12"
+                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                PlaceholderText="加载文件并执行操作后，在此显示段信息、统计、摘要或差异结果" />
+
+            <Grid Grid.Row="2" Margin="12,0,12,8" RowSpacing="4">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="日志" FontWeight="SemiBold" FontSize="12" />
+                <TextBox x:Name="LogBox" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True"
+                    TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
+                    ScrollViewer.VerticalScrollBarVisibility="Auto"
+                    PlaceholderText="操作日志" />
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="1" Grid.ColumnSpan="2"
+            Background="{ThemeResource CardBackgroundFillColorSecondary}"
+            Padding="8,4" BorderThickness="0,1,0,0"
+            BorderBrush="{ThemeResource DividerStrokeColorDefault}">
+            <TextBlock x:Name="StatusBar" Text="就绪" FontSize="11" VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+        </Border>
+    </Grid>
+</Page>
