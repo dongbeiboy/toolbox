@@ -1,3 +1,4 @@
+using TOfont.WinUI.Tools.FirmwareTool;
 using TOfont.WinUI.Tools.FontExtraction;
 using TOfont.WinUI.Tools.McpTool;
 using TOfont.WinUI.Tools.SerialPortTool;
@@ -41,6 +42,13 @@ public static class ToolCatalog
             Glyph = "\uE9D9",
             PageType = typeof(Dla16Page),
             IsEnabled = () => AppSettings.LogicAnalyzerEnabled
+        },
+        new()
+        {
+            Id = "firmware-image",
+            Title = "固件镜像",
+            Glyph = "\uE90F",
+            PageType = typeof(FirmwareImagePage)
         },
         // 未来新工具在此追加一行即可
     ];
