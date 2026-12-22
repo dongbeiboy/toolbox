@@ -6,7 +6,7 @@
     xmlns:palette="using:TOfont.WinUI.Controls"
     Title="TOfont">
 
-    <Grid x:Name="RootGrid">
+    <Grid x:Name="RootGrid" KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="OnCommandPaletteAccelerator" />
         </Grid.KeyboardAccelerators>
