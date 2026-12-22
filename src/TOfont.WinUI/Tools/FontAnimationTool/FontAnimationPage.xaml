@@ -1,0 +1,263 @@
+<Page
+    x:Class="TOfont.WinUI.Tools.FontAnimationTool.FontAnimationPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="244" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="348" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="32" />
+        </Grid.RowDefinitions>
+
+        <!-- 左侧：画布设置 + 帧列表 -->
+        <ScrollViewer Grid.Column="0" Padding="12,12,6,12" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+
+                <Border CornerRadius="8" Padding="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="画板" FontWeight="SemiBold" FontSize="14" />
+                        <ComboBox x:Name="CanvasPresetCombo" Header="画布尺寸" HorizontalAlignment="Stretch"
+                            SelectionChanged="OnCanvasPresetChanged">
+                            <ComboBoxItem Content="128×64" Tag="128x64" />
+                            <ComboBoxItem Content="128×32" Tag="128x32" />
+                            <ComboBoxItem Content="128×128" Tag="128x128" />
+                            <ComboBoxItem Content="96×16" Tag="96x16" />
+                            <ComboBoxItem Content="64×48" Tag="64x48" />
+                            <ComboBoxItem Content="160×128" Tag="160x128" />
+                            <ComboBoxItem Content="自定义" Tag="custom" />
+                        </ComboBox>
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <controls:NumberBox x:Name="CanvasWidthBox" Header="宽" MinWidth="0" Minimum="1" Maximum="512"
+                                Value="128" SpinButtonPlacementMode="Hidden" ValueChanged="OnCanvasSizeBoxChanged" />
+                            <controls:NumberBox x:Name="CanvasHeightBox" Grid.Column="1" Header="高" MinWidth="0" Minimum="1" Maximum="512"
+                                Value="64" SpinButtonPlacementMode="Hidden" ValueChanged="OnCanvasSizeBoxChanged" />
+                            <Button x:Name="ApplyCanvasBtn" Grid.Column="2" Content="应用"
+                                VerticalAlignment="Bottom" Click="OnApplyCanvasSize" ToolTipService.ToolTip="应用自定义画布尺寸" />
+                        </Grid>
+                        <TextBlock Text="调整画布尺寸会保留左上角重叠区域像素（支持 1~512 像素）。"
+                            FontSize="11" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <Border CornerRadius="8" Padding="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="帧列表" FontWeight="SemiBold" FontSize="14" />
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button x:Name="AddFrameBtn" Content="新增" Click="OnAddFrame" />
+                            <Button x:Name="DuplicateFrameBtn" Content="复制" Click="OnDuplicateFrame" />
+                            <Button x:Name="DeleteFrameBtn" Content="删除" Click="OnDeleteFrame" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <Button x:Name="MoveUpBtn" Content="上移" Click="OnMoveFrameUp" />
+                            <Button x:Name="MoveDownBtn" Content="下移" Click="OnMoveFrameDown" />
+                            <Button x:Name="ClearFramesBtn" Content="清空帧" Click="OnClearFrames"
+                                ToolTipService.ToolTip="清空帧列表，仅保留一帧空白帧" />
+                        </StackPanel>
+                        <ListView x:Name="FrameList" Height="300" SelectionMode="Single"
+                            SelectionChanged="OnFrameSelectionChanged"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnSpacing="8" Padding="0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="64" Height="48" Background="#0B0D10"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1"
+                                            CornerRadius="4">
+                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Subtitle}" FontSize="11"
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 中间：点阵编辑画板 -->
+        <Grid Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefault}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal" Spacing="8" Padding="12,8" VerticalAlignment="Center">
+                    <ToggleButton x:Name="EraseToggle" Content="橡皮" Click="OnEraseToggled"
+                        ToolTipService.ToolTip="关闭时为画笔绘制，开启时为擦除；右键始终擦除" />
+                    <TextBlock Text="缩放" VerticalAlignment="Center" FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Slider x:Name="ZoomSlider" Minimum="1" Maximum="16" Value="4" StepFrequency="1"
+                        Width="110" VerticalAlignment="Center" ValueChanged="OnZoomChanged" />
+                    <TextBlock x:Name="ZoomLabel" Text="4x" VerticalAlignment="Center" MinWidth="36"
+                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <CheckBox x:Name="BoardGridChk" Content="网格" IsChecked="True" Click="OnBoardOptionChanged"
+                        MinWidth="0" />
+                    <CheckBox x:Name="BoardInvertChk" Content="反色" Click="OnBoardOptionChanged" MinWidth="0" />
+                    <Button x:Name="ClearFrameBtn" Content="清帧" Click="OnClearFrame"
+                        ToolTipService.ToolTip="清空当前帧全部像素" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <ScrollViewer Grid.Row="1" Padding="12" HorizontalScrollBarVisibility="Auto"
+                VerticalScrollBarVisibility="Auto" Background="#181A1F">
+                <Image x:Name="BoardImage" Stretch="None" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    PointerPressed="OnBoardPointerPressed"
+                    PointerMoved="OnBoardPointerMoved"
+                    PointerReleased="OnBoardPointerReleased"
+                    PointerCanceled="OnBoardPointerCanceled"
+                    PointerCaptureLost="OnBoardPointerCaptureLost" />
+            </ScrollViewer>
+
+            <TextBlock x:Name="BoardHintText" Grid.Row="2" Margin="12,6" FontSize="11"
+                TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="左键绘制 · 右键擦除 · 按住拖动连续落点" />
+        </Grid>
+
+        <!-- 右侧：预览/播放 + 文字贴入 + 导出 -->
+        <ScrollViewer Grid.Column="2" Padding="6,12,12,12" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
+
+                <Border CornerRadius="8" Padding="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <Grid>
+                            <TextBlock Text="1:1 OLED 预览" FontWeight="SemiBold" FontSize="14" />
+                            <TextBlock x:Name="PlayFrameLabel" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="帧 1/1" />
+                        </Grid>
+                        <Border Background="#000000" CornerRadius="6" Padding="8" BorderThickness="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefault}">
+                            <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Auto"
+                                VerticalScrollBarVisibility="Auto">
+                                <Image x:Name="PreviewImage" Stretch="None" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                            </ScrollViewer>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="PlayPauseBtn" Content="播放" Click="OnPlayPause"
+                                Style="{StaticResource AccentButtonStyle}" />
+                            <Button x:Name="StopBtn" Content="停止" Click="OnStop" IsEnabled="False" />
+                            <Button x:Name="PrevFrameBtn" Content="◀" Click="OnPrevFrame"
+                                ToolTipService.ToolTip="上一帧" />
+                            <Button x:Name="NextFrameBtn" Content="▶" Click="OnNextFrame"
+                                ToolTipService.ToolTip="下一帧" />
+                            <CheckBox x:Name="LoopChk" Content="循环" IsChecked="True" MinWidth="0"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <controls:NumberBox x:Name="DurationBox" Header="当前帧时长 (ms)" MinWidth="0" Minimum="10" Maximum="60000"
+                                Value="100" SpinButtonPlacementMode="Inline" ValueChanged="OnDurationChanged" />
+                            <CheckBox x:Name="PreviewInvertChk" Grid.Column="1" Content="预览反色"
+                                Click="OnPreviewOptionChanged" MinWidth="0" VerticalAlignment="Bottom" Margin="0,0,0,4" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border CornerRadius="8" Padding="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="文字贴入（系统字体栅格化）" FontWeight="SemiBold" FontSize="14" />
+                        <TextBox x:Name="StampTextBox" Header="文字" Text="A"
+                            PlaceholderText="输入单个或多个字符" />
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="FontCombo" Header="字体" HorizontalAlignment="Stretch" />
+                            <controls:NumberBox x:Name="StampSizeBox" Grid.Column="1" Header="字号" Width="104" MinWidth="0"
+                                Minimum="4" Maximum="256" Value="24" SpinButtonPlacementMode="Inline" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <CheckBox x:Name="StampBoldChk" Content="粗体" MinWidth="0" />
+                            <CheckBox x:Name="StampItalicChk" Content="斜体" MinWidth="0" />
+                            <CheckBox x:Name="StampClearChk" Content="清空当前帧" IsChecked="True" MinWidth="0" />
+                        </StackPanel>
+                        <Button x:Name="StampBtn" Content="贴入当前帧" Click="OnStampText"
+                            HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                </Border>
+
+                <Border CornerRadius="8" Padding="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefault}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="导出 C 头文件与工程" FontWeight="SemiBold" FontSize="14" />
+                        <ComboBox x:Name="ExportFormatCombo" Header="帧数据格式" HorizontalAlignment="Stretch"
+                            SelectedIndex="1" SelectionChanged="OnExportFormatChanged">
+                            <ComboBoxItem Content="未压缩数组（Raw）" Tag="raw" />
+                            <ComboBoxItem Content="RLE 压缩数组（含解码函数）" Tag="rle" />
+                        </ComboBox>
+                        <TextBox x:Name="SymbolPrefixBox" Header="符号前缀" Text="anim" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button Content="生成" Click="OnGenerateExport" />
+                            <Button Content="复制" Click="OnCopyExport" />
+                            <Button Content="保存 .h" Click="OnSaveExport" />
+                        </StackPanel>
+                        <TextBlock x:Name="ExportSummaryText" FontSize="11" TextWrapping="Wrap"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="尚未生成，点击「生成」" />
+                        <TextBox x:Name="ExportBox" IsReadOnly="True" FontFamily="Consolas" FontSize="11"
+                            AcceptsReturn="True" TextWrapping="NoWrap" Height="150"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="SaveProjectBtn" Content="保存工程" Click="OnSaveProject" />
+                            <Button x:Name="LoadProjectBtn" Content="加载工程" Click="OnLoadProject" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 底部状态栏 -->
+        <Border Grid.Row="1" Grid.ColumnSpan="3"
+            Background="{ThemeResource CardBackgroundFillColorSecondary}"
+            BorderBrush="{ThemeResource DividerStrokeColorDefault}" BorderThickness="0,1,0,0"
+            Padding="12,4">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" FontSize="11" VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="就绪" />
+                <TextBlock x:Name="MessageText" Grid.Column="1" FontSize="11" VerticalAlignment="Center"
+                    HorizontalAlignment="Right" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="" />
+            </Grid>
+        </Border>
+    </Grid>
+</Page>
