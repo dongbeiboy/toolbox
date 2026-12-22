@@ -15,8 +15,18 @@ public sealed class AnimationProject
     public int Width { get; private set; }
     public int Height { get; private set; }
 
-    /// <summary>新增帧时使用的默认时长（毫秒）。</summary>
-    public int DefaultFrameDurationMs { get; set; } = AnimationFrame.DefaultDurationMs;
+    private int _defaultFrameDurationMs = AnimationFrame.DefaultDurationMs;
+
+    /// <summary>新增帧时使用的默认时长（毫秒），范围 10~60000。</summary>
+    public int DefaultFrameDurationMs
+    {
+        get => _defaultFrameDurationMs;
+        set
+        {
+            AnimationFrame.ValidateDuration(value);
+            _defaultFrameDurationMs = value;
+        }
+    }
 
     public IReadOnlyList<AnimationFrame> Frames => _frames;
 

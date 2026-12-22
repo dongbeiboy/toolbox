@@ -135,7 +135,8 @@ public static class AnimationImageExporter
                     indices[rowOffset + x] = frame.Bitmap.GetPixel(x, y) ? (byte)1 : (byte)0;
             }
 
-            var delay = Math.Clamp((int)Math.Round(frame.DurationMs / 10.0), 1, ushort.MaxValue);
+            var delay = Math.Clamp((int)Math.Round(frame.DurationMs / 10.0, MidpointRounding.AwayFromZero),
+                1, ushort.MaxValue);
             // Graphic Control Extension: disposal=1（不处置），无透明色、无用户输入
             U8(0x21); U8(0xF9); U8(0x04); U8(0x04);
             U16(delay);

@@ -219,7 +219,8 @@ public sealed partial class FontAnimationPage : Page
     {
         _strokeBefore = null;
         _project = state.Project;
-        _currentIndex = Math.Clamp(state.CurrentIndex, 0, _project.FrameCount - 1);
+        // 保留用户当前正在查看的帧（撤销/重做时不会无故跳到别的帧），仅按恢复后的帧数收敛
+        _currentIndex = Math.Clamp(_currentIndex, 0, _project.FrameCount - 1);
         ExportBox.Text = "";
         ExportSummaryText.Text = "工程已更改，点击「生成」刷新导出";
         UpdateCanvasControls();
@@ -546,8 +547,8 @@ public sealed partial class FontAnimationPage : Page
             {
                 Scale = _effectiveZoom,
                 Invert = _boardInvert,
-                Background = (byte)(_boardInvert ? 242 : 18),
-                Foreground = (byte)(_boardInvert ? 24 : 255),
+                Background = 18,
+                Foreground = 255,
                 Grid = (byte)(_boardInvert ? 150 : 72),
                 ShowGrid = _boardGrid,
                 OnionFrame = _onionSkin && _currentIndex > 0 ? _project.Frames[_currentIndex - 1] : null,
@@ -1115,8 +1116,9 @@ public sealed partial class FontAnimationPage : Page
         SetMessage("正在栅格化文字…");
         try
         {
-            // 后台线程渲染到临时帧，完成后在 UI 线程校验并拷贝，避免与编辑/播放竞争
-            var temp = new AnimationFrame(width, height);
+            // 后台线程渲染到临时帧，完成后在 UI 线程校验并拷贝，避免与编辑/播放竞争；
+            // 不清空当前帧时以现有位图为底，保证贴字叠加在原内容上而不是覆盖整帧
+            var temp = clear ? new AnimationFrame(width, height) : CurrentFrame.Clone();
             var count = await Task.Run(() => center
                 ? AnimationTextStamper.StampCentered(temp, text, font, fontSize, bold, italic,
                     offsetX, offsetY, clear, 1)

@@ -157,6 +157,18 @@ public class AnimationHistoryTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new AnimationHistory(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new AnimationHistory(10, 0));
     }
+
+    [Fact]
+    public void DefaultFrameDurationMs_ValidatesRangeAndUsedByAddFrame()
+    {
+        var project = new AnimationProject(8, 8);
+        project.DefaultFrameDurationMs = 250;
+        Assert.Equal(250, project.AddFrame().DurationMs);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => project.DefaultFrameDurationMs = 5);
+        Assert.Throws<ArgumentOutOfRangeException>(() => project.DefaultFrameDurationMs = 60001);
+        Assert.Equal(250, project.DefaultFrameDurationMs);
+    }
 }
 
 public class AnimationRendererOnionSkinTests
@@ -429,6 +441,22 @@ public class AnimationImageExporterTests
             var expected = frame.GetPixel(x, y) ? Color.White.ToArgb() : Color.Black.ToArgb();
             Assert.Equal(expected, bmp.GetPixel(x, y).ToArgb());
         }
+    }
+
+    [Fact]
+    public void EncodeGif_MidpointDelaysRoundAwayFromZero()
+    {
+        var project = new AnimationProject(4, 2);
+        project.Frames[0].DurationMs = 25;
+        project.AddFrame(45);
+
+        var bytes = AnimationImageExporter.EncodeGif(project, loop: false);
+        using var ms = new MemoryStream(bytes);
+        using var img = Image.FromStream(ms);
+        var delays = img.GetPropertyItem(0x5100)?.Value;
+        Assert.NotNull(delays);
+        Assert.Equal(3, BitConverter.ToInt32(delays!, 0));
+        Assert.Equal(5, BitConverter.ToInt32(delays, 4));
     }
 
     [Fact]

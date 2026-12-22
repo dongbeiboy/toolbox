@@ -6,7 +6,8 @@ public sealed record AnimationHistoryState(AnimationProject Project, int Current
 /// <summary>
 /// 动画工程撤销/重做历史 — 保存完整工程快照（深拷贝）。
 /// 以“操作后的状态”入栈：初始状态始终为栈底，Undo 需至少一次可撤销操作。
-/// 同时限制步数与估算位图内存，避免大工程占用过多内存。
+/// 同时限制步数与估算位图内存，超出时从最旧的快照开始丢弃（可能包含初始状态），
+/// 因此可连续撤销最近若干步，但不保证始终能回到最初状态。
 /// </summary>
 public sealed class AnimationHistory
 {
@@ -20,10 +21,10 @@ public sealed class AnimationHistory
     private long _undoBytes;
     private long _redoBytes;
 
-    /// <summary>最多保留的历史状态数（含初始状态）。</summary>
+    /// <summary>最多保留的历史状态数（含初始状态；超出时丢弃最旧状态）。</summary>
     public int Capacity { get; }
 
-    /// <summary>撤销栈位图数据估算上限（字节）。超过时优先丢弃最旧状态，至少保留初始状态。</summary>
+    /// <summary>历史位图数据估算上限（字节）。超过时丢弃最旧状态，至少保留当前状态。</summary>
     public long MaxBytes { get; }
 
     public bool CanUndo => _undo.Count > 1;
