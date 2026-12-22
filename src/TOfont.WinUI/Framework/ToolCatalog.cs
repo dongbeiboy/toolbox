@@ -1,4 +1,5 @@
 using TOfont.WinUI.Tools.DataToolsTool;
+using TOfont.WinUI.Tools.FontAnimationTool;
 using TOfont.WinUI.Tools.FontExtraction;
 using TOfont.WinUI.Tools.McpTool;
 using TOfont.WinUI.Tools.SerialPortTool;
@@ -57,6 +58,13 @@ public static class ToolCatalog
             Title = "SVD 寄存器",
             Glyph = "\uE964",
             PageType = typeof(SvdBrowserPage)
+        },
+        new()
+        {
+            Id = "font-animation",
+            Title = "字模动画",
+            Glyph = "\uE714",
+            PageType = typeof(FontAnimationPage)
         },
         // 未来新工具在此追加一行即可
     ];
