@@ -307,6 +307,317 @@
                 </Grid>
                 </Border>
             </TabViewItem>
+
+            <!-- Tab 3: 会话录制 / 回放 -->
+            <TabViewItem Header="会话录制">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="8" Padding="12"
+                        Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="会话录制与回放" FontWeight="SemiBold" FontSize="15" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="保存到" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBox x:Name="RecordPathBox" Width="320"
+                                    PlaceholderText="选择 .jsonl 录制文件路径..." />
+                                <Button Content="浏览..." Click="OnBrowseRecordPath" />
+                                <TextBlock Text="分卷(KB)" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBox x:Name="RecordSplitKbBox" Text="1024" Width="72" />
+                                <Button x:Name="RecordToggleBtn" Content="开始录制" Click="OnToggleRecord"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                            </StackPanel>
+                            <TextBlock x:Name="RecordStatusText" Text="未录制"
+                                FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefault}" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="回放文件" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button Content="打开录制..." Click="OnOpenReplay" />
+                                <Button x:Name="ReplayPlayBtn" Content="播放" Click="OnReplayPlayToggle" />
+                                <Button Content="单步" Click="OnReplayStep" />
+                                <Button Content="重置" Click="OnReplayReset" />
+                                <TextBlock Text="速度" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="ReplaySpeedCombo" Width="80"
+                                    SelectionChanged="OnReplaySpeedChanged">
+                                    <ComboBoxItem>0.5x</ComboBoxItem>
+                                    <ComboBoxItem>1x</ComboBoxItem>
+                                    <ComboBoxItem>2x</ComboBoxItem>
+                                    <ComboBoxItem>4x</ComboBoxItem>
+                                    <ComboBoxItem>8x</ComboBoxItem>
+                                </ComboBox>
+                            </StackPanel>
+                            <TextBlock x:Name="ReplayFileText" Text="未打开录制文件"
+                                FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ReplayProgressText" Text="0 / 0 ms (0%)"
+                                FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="回放将 RX/TX 显示到接收区；串口打开时 TX 会写入发送通道。回放期间暂停录制，避免递归。"
+                                FontSize="11" TextWrapping="Wrap"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" CornerRadius="8" Padding="8"
+                        Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <TextBox x:Name="ReplayInfoBox" IsReadOnly="True" AcceptsReturn="True"
+                            TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                            PlaceholderText="打开录制文件后显示会话摘要与数据块列表"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                    </Border>
+                </Grid>
+            </TabViewItem>
+
+            <!-- Tab 4: 可配置帧解析 -->
+            <TabViewItem Header="帧解析">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="8" Padding="12"
+                        Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="帧解析" FontWeight="SemiBold" FontSize="15"
+                                    VerticalAlignment="Center" />
+                                <TextBlock Text="预设" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="FrameModeCombo" Width="120"
+                                    SelectionChanged="OnFrameModeChanged">
+                                    <ComboBoxItem>分隔符</ComboBoxItem>
+                                    <ComboBoxItem>固定长度</ComboBoxItem>
+                                    <ComboBoxItem>长度字段</ComboBoxItem>
+                                    <ComboBoxItem>空闲间隔</ComboBoxItem>
+                                    <ComboBoxItem>Modbus RTU</ComboBoxItem>
+                                </ComboBox>
+                                <TextBlock Text="数据源" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="FrameSourceCombo" Width="110"
+                                    SelectionChanged="OnFrameSourceChanged">
+                                    <ComboBoxItem>接收 (RX)</ComboBoxItem>
+                                    <ComboBoxItem>发送 (TX)</ComboBoxItem>
+                                </ComboBox>
+                                <Button Content="应用配置" Click="OnApplyFrameConfig"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                                <Button Content="清空帧" Click="OnClearParsedFrames" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <StackPanel x:Name="FrameDelimiterPanel" Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="分隔符" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="FrameDelimiterBox" Width="110" Text="\r\n" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="FrameFixedPanel" Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="长度(字节)" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="FrameFixedLenBox" Width="64" Text="8" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="FrameLengthFieldPanel" Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="偏移" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="FrameLenOffsetBox" Width="48" Text="0" />
+                                    <TextBlock Text="宽度" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox x:Name="FrameLenSizeCombo" Width="64">
+                                        <ComboBoxItem>1</ComboBoxItem>
+                                        <ComboBoxItem>2</ComboBoxItem>
+                                        <ComboBoxItem>4</ComboBoxItem>
+                                    </ComboBox>
+                                    <ComboBox x:Name="FrameEndianCombo" Width="84">
+                                        <ComboBoxItem>大端</ComboBoxItem>
+                                        <ComboBoxItem>小端</ComboBoxItem>
+                                    </ComboBox>
+                                    <TextBlock Text="修正" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="FrameLenAdjustBox" Width="52" Text="0" />
+                                    <CheckBox x:Name="FrameLenHeaderCheck" Content="含帧头" MinWidth="0" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="FrameIdlePanel" Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="空闲(ms)" FontSize="12" VerticalAlignment="Center"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBox x:Name="FrameIdleMsBox" Width="72" Text="20" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock x:Name="FrameStatusText" Text="未应用"
+                                    FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="FrameConfigSummaryText" Text=""
+                                    FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" CornerRadius="8" Padding="8"
+                        Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <TextBox x:Name="FrameLogBox" IsReadOnly="True" AcceptsReturn="True"
+                            TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                            PlaceholderText="解析出的帧将显示在这里（最多保留 200 条）"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                    </Border>
+                </Grid>
+            </TabViewItem>
+
+            <!-- Tab 5: 实时绘图 -->
+            <TabViewItem Header="实时绘图">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="8" Padding="12"
+                        Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock Text="实时绘图" FontWeight="SemiBold" FontSize="15"
+                                    VerticalAlignment="Center" />
+                                <CheckBox x:Name="PlotEnabledCheck" Content="启用采集" IsChecked="True"
+                                    MinWidth="0" Click="OnPlotEnabledChanged" />
+                                <Button x:Name="PlotPauseBtn" Content="暂停" Click="OnPlotPauseToggle" />
+                                <Button Content="清空" Click="OnPlotClear" />
+                                <TextBlock x:Name="PlotStatsText" Text="通道 0 · 点数 0" FontSize="12"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="时间窗口" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="PlotWindowCombo" Width="96"
+                                    SelectionChanged="OnPlotWindowChanged">
+                                    <ComboBoxItem>10 秒</ComboBoxItem>
+                                    <ComboBoxItem>30 秒</ComboBoxItem>
+                                    <ComboBoxItem>60 秒</ComboBoxItem>
+                                    <ComboBoxItem>120 秒</ComboBoxItem>
+                                    <ComboBoxItem>不限</ComboBoxItem>
+                                </ComboBox>
+                                <TextBlock Text="最大点数" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ComboBox x:Name="PlotMaxPointsCombo" Width="88"
+                                    SelectionChanged="OnPlotMaxPointsChanged">
+                                    <ComboBoxItem>200</ComboBoxItem>
+                                    <ComboBoxItem>500</ComboBoxItem>
+                                    <ComboBoxItem>1000</ComboBoxItem>
+                                    <ComboBoxItem>2000</ComboBoxItem>
+                                </ComboBox>
+                                <CheckBox x:Name="PlotAutoScaleCheck" Content="Y 自适应" IsChecked="True"
+                                    MinWidth="0" Click="OnPlotAutoScaleChanged" />
+                                <TextBlock Text="最小" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBox x:Name="PlotMinYBox" Width="64" IsEnabled="False" />
+                                <TextBlock Text="最大" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBox x:Name="PlotMaxYBox" Width="64" IsEnabled="False" />
+                                <Button Content="应用 Y 范围" Click="OnPlotApplyY" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="导出" FontSize="12" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Button Content="导出 CSV" Click="OnExportPlotCsv" />
+                                <Button Content="导出 PNG" Click="OnExportPlotPng" />
+                                <TextBlock Text="从接收文本行解析数值：key=value（空格/逗号分隔）、CSV、JSON 数值字段"
+                                    FontSize="11" VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" CornerRadius="8" Background="#1B1B1F"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <Canvas x:Name="PlotCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                            SizeChanged="OnPlotCanvasSizeChanged" />
+                    </Border>
+
+                    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Auto">
+                        <StackPanel x:Name="PlotLegendPanel" Orientation="Horizontal" Spacing="14"
+                            Padding="2,2,2,2" />
+                    </ScrollViewer>
+                </Grid>
+            </TabViewItem>
+
+            <!-- Tab 6: 自动化测试脚本 -->
+            <TabViewItem Header="自动化">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border CornerRadius="8" Padding="12"
+                        Background="{ThemeResource CardBackgroundFillColorDefault}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefault}" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="自动化测试脚本" FontWeight="SemiBold" FontSize="15"
+                                    VerticalAlignment="Center" />
+                                <Button Content="加载..." Click="OnAutoLoad" />
+                                <Button Content="保存..." Click="OnAutoSave" />
+                                <Button Content="示例" Click="OnAutoSample" />
+                                <Button x:Name="AutoRunBtn" Content="运行" Click="OnAutoRun"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                                <Button x:Name="AutoStopBtn" Content="停止" Click="OnAutoStop" IsEnabled="False" />
+                                <TextBlock x:Name="AutoStatusText" Text="就绪" FontSize="12"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="AutoStatsText" Text="" FontSize="12"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+                            <TextBlock FontSize="11" TextWrapping="Wrap"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Text="JSON 脚本：version=1；steps[].type = send（mode: hex/text, data）、delay（ms）、expect（pattern 正则, timeoutMs, ignoreCase）、loop（count, steps）。发送与等待在串口未打开或超时时会明确报错。" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Grid.Row="1" FontSize="11"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Text="脚本编辑区（可直接修改 JSON） / 执行日志（按步骤显示通过与失败）" />
+
+                    <Grid Grid.Row="2" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.2*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="AutoScriptBox" Grid.Column="0" AcceptsReturn="True"
+                            TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                            PlaceholderText="粘贴或编辑 JSON 脚本..."
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                        <TextBox x:Name="AutoLogBox" Grid.Column="1" IsReadOnly="True" AcceptsReturn="True"
+                            TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                            PlaceholderText="运行日志..."
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                    </Grid>
+                </Grid>
+            </TabViewItem>
         </TabView>
 
         <!-- 底部状态栏 -->
