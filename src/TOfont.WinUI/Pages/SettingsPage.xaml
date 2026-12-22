@@ -260,7 +260,7 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
 
-                    <TextBlock Text="嵌入式字模提取与串口 / 逻辑分析仪桌面工具箱，支持 OLED / LCD 屏幕字库生成与硬件调试。"
+                    <TextBlock Text="嵌入式字模提取、动画、固件 / 数据工具、串口调试与 MCP 能力的桌面工具箱，支持 OLED / LCD 屏幕字库生成与硬件调试。"
                         FontSize="14" TextWrapping="Wrap" />
 
                     <StackPanel Spacing="8">
@@ -273,8 +273,14 @@
                             <Run Text="• " /><Run Text="字库导入 — 导入已有二进制字库进行查看和再导出" /><LineBreak />
                             <Run Text="• " /><Run Text="4 种扫描模式，高位/低位在前，阴码/阳码切换" /><LineBreak />
                             <Run Text="• " /><Run Text="输出 C51 / ANSI C 格式字节数组" /><LineBreak />
-                            <Run Text="• " /><Run Text="串口助手 — 调试助手 / Shell 终端，支持多编码收发与本地 CLI HTTP/SSE 服务" /><LineBreak />
+                            <Run Text="• " /><Run Text="字模动画 — 多帧 1-bit 画板、撤销/重做、填充、洋葱皮、1:1 OLED 预览与 PNG/GIF/C 导出" /><LineBreak />
+                            <Run Text="• " /><Run Text="串口工作台 — 调试助手 / Shell 终端 / 录制回放 / 帧解析 / 实时绘图 / 自动化脚本与本地 CLI HTTP/SSE 服务" /><LineBreak />
+                            <Run Text="• " /><Run Text="固件镜像 — Intel HEX / BIN / S19 互转、合并、偏移、裁剪、补齐、差异与摘要" /><LineBreak />
+                            <Run Text="• " /><Run Text="数据与校验 — CRC 预设/自定义、校验和/LRC、字节序/位反转、进制/位域与 HEX dump/C 数组" /><LineBreak />
+                            <Run Text="• " /><Run Text="SVD 寄存器 — 解析 CMSIS-SVD、搜索、位域值解码与 C 代码生成" /><LineBreak />
+                            <Run Text="• " /><Run Text="命令面板 — Ctrl+K 快速跳转、工具固定与最近使用" /><LineBreak />
                             <Run Text="• " /><Run Text="MCP 管理 — 管理 stdio MCP Server 配置、启停并调用其工具" /><LineBreak />
+                            <Run Text="• " /><Run Text="TOfont MCP 服务 — 回环 HTTP MCP 端点与完整 CLI（crc/data/firmware/svd/mcp）" /><LineBreak />
                             <Run Text="• " /><Run Text="逻辑分析仪 — 通过 MCP 连接 FNIRSI DLA-16，采集单通道电平并导出 CSV/VCD" />
                         </TextBlock>
                     </StackPanel>
@@ -289,7 +295,7 @@
                         <TextBlock Text="高级功能" FontSize="16" FontWeight="SemiBold" />
                         <TextBlock FontSize="12" TextWrapping="Wrap"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="输入作弊码可解锁 MCP 管理与逻辑分析仪等可选功能。" />
+                            Text="输入作弊码可解锁 MCP 管理、TOfont MCP 服务与逻辑分析仪等可选功能。" />
                         <StackPanel x:Name="CheatCodeRow" Orientation="Horizontal" Spacing="8">
                             <TextBox x:Name="CheatCodeBox" Width="220" PlaceholderText="输入作弊码" />
                             <Button Content="解锁" Click="OnUnlockCheatCode" />
