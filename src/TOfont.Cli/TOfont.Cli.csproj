@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TOfont.Core\TOfont.Core.csproj" />
+    <PackageReference Include="System.IO.Ports" Version="9.0.0" />
   </ItemGroup>
 
 </Project>

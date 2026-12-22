@@ -19,6 +19,8 @@ public sealed partial class SettingsPage : Page
     private bool _loaded;
     private bool _updatingCliPort;
     private bool _syncingAdvanced;
+    private bool _updatingMcpServerPort;
+    private bool _updatingMcpServerToggle;
 
     public SettingsPage()
     {
@@ -50,6 +52,25 @@ public sealed partial class SettingsPage : Page
         UpdateAdvancedToggleState();
         _syncingAdvanced = false;
         UpdateAdvancedUnlockUi();
+
+        // TOfont MCP 服务（高级功能子页）
+        _updatingMcpServerToggle = true;
+        try
+        {
+            McpServerToggle.IsOn = AppSettings.McpServerEnabled;
+        }
+        finally
+        {
+            _updatingMcpServerToggle = false;
+        }
+        McpServerPortBox.Value = AppSettings.McpServerPort;
+        SetMcpServerPortInputsEnabled(!AppSettings.McpServerEnabled);
+        if (App.McpStartupError is { Length: > 0 } mcpStartupError)
+        {
+            McpServerErrorText.Text = $"启动失败: {mcpStartupError}";
+            McpServerErrorText.Visibility = Visibility.Visible;
+        }
+        UpdateMcpServerStatus();
 
         AboutLink.NavigateUri = new Uri(RepoUrl);
         AboutLink.Content = $"github.com/{RepoSlug}";
@@ -176,6 +197,92 @@ public sealed partial class SettingsPage : Page
     {
         // 逻辑分析仪启用期间 MCP 开关保持开启并锁定
         McpFeatureToggle.IsEnabled = !DlaFeatureToggle.IsOn;
+    }
+
+    // ========== TOfont MCP 服务 ==========
+
+    private void OnMcpServerToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _updatingMcpServerToggle) return;
+        App.ClearMcpStartupError();
+        McpServerErrorText.Visibility = Visibility.Collapsed;
+        AppSettings.McpServerEnabled = McpServerToggle.IsOn;
+        SetMcpServerPortInputsEnabled(!McpServerToggle.IsOn);
+
+        if (McpServerToggle.IsOn)
+        {
+            var error = App.StartMcpServer();
+            if (error.Length > 0)
+            {
+                AppSettings.McpServerEnabled = false;
+                _updatingMcpServerToggle = true;
+                try { McpServerToggle.IsOn = false; }
+                finally { _updatingMcpServerToggle = false; }
+                SetMcpServerPortInputsEnabled(true);
+                McpServerErrorText.Text = $"启动失败: {error}";
+                McpServerErrorText.Visibility = Visibility.Visible;
+                UpdateMcpServerStatus();
+                SettingsStore.RequestSave();
+                return;
+            }
+        }
+        else
+        {
+            App.StopMcpServer();
+        }
+        UpdateMcpServerStatus();
+        SettingsStore.RequestSave();
+    }
+
+    private void SetMcpServerPortInputsEnabled(bool enabled)
+    {
+        McpServerPortBox.IsEnabled = enabled;
+        McpServerRandomPortBtn.IsEnabled = enabled;
+    }
+
+    private void OnMcpServerPortChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (!_loaded || _updatingMcpServerPort || double.IsNaN(args.NewValue)) return;
+        var raw = args.NewValue;
+        var rounded = Math.Round(raw);
+        if (rounded < 1024 || rounded > 65535 || Math.Abs(raw - rounded) > 1e-9)
+        {
+            _updatingMcpServerPort = true;
+            McpServerPortBox.Value = AppSettings.McpServerPort;
+            _updatingMcpServerPort = false;
+            return;
+        }
+        AppSettings.McpServerPort = (int)rounded;
+        SettingsStore.RequestSave();
+        UpdateMcpServerStatus();
+    }
+
+    private void OnMcpServerRandomPort(object sender, RoutedEventArgs e)
+    {
+        if (McpServerPortBox == null || App.McpServer?.IsRunning == true) return;
+        var port = FindFreePort();
+        _updatingMcpServerPort = true;
+        McpServerPortBox.Value = port;
+        _updatingMcpServerPort = false;
+        if (AppSettings.McpServerPort != port)
+        {
+            AppSettings.McpServerPort = port;
+            SettingsStore.RequestSave();
+            UpdateMcpServerStatus();
+        }
+    }
+
+    private void UpdateMcpServerStatus()
+    {
+        if (McpServerStatusText == null) return;
+        var running = App.McpServer?.IsRunning == true;
+        var port = App.McpServer?.Port ?? AppSettings.McpServerPort;
+        McpServerStatusText.Text = running
+            ? $"监听 http://127.0.0.1:{port}/mcp（{App.McpServer!.Handler.Registry.Tools.Count} 个工具）"
+            : "未运行";
+        if (McpServerEndpointText != null)
+            McpServerEndpointText.Text =
+                $"端点: http://127.0.0.1:{port}/mcp   （健康检查: http://127.0.0.1:{port}/health）";
     }
 
     // ========== CLI 服务 ==========

@@ -11,4 +11,11 @@ catch (Exception ex) when (ex is IOException or System.Security.SecurityExceptio
 {
 }
 
-return CliApp.Execute(args, Console.Out, Console.Error, Console.In);
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cts.Cancel();
+};
+
+return await CliApp.ExecuteAsync(args, Console.Out, Console.Error, Console.In, cts.Token);

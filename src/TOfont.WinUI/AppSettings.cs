@@ -18,4 +18,8 @@ public static class AppSettings
     public static bool AdvancedUnlocked { get; set; }
     public static bool McpEnabled { get; set; }
     public static bool LogicAnalyzerEnabled { get; set; }
+
+    // TOfont MCP 服务：把工具箱能力通过回环 HTTP MCP 端点暴露给外部 agent（默认关闭）
+    public static bool McpServerEnabled { get; set; }
+    public static int McpServerPort { get; set; } = 8766;
 }

@@ -43,6 +43,8 @@ public static class SettingsStore
         public bool AdvancedUnlocked { get; set; }
         public bool McpEnabled { get; set; }
         public bool LogicAnalyzerEnabled { get; set; }
+        public bool McpServerEnabled { get; set; }
+        public int? McpServerPort { get; set; } = 8766;
     }
 
     /// <summary>从磁盘加载设置到 <see cref="AppSettings"/>（只执行一次，失败保留默认值）。</summary>
@@ -73,10 +75,13 @@ public static class SettingsStore
                 AppSettings.AdvancedUnlocked = dto.AdvancedUnlocked;
                 AppSettings.McpEnabled = dto.McpEnabled;
                 AppSettings.LogicAnalyzerEnabled = dto.LogicAnalyzerEnabled;
+                // 旧版 settings.json 缺少新字段时使用默认值：默认关闭、端口 8766
+                AppSettings.McpServerEnabled = dto.McpServerEnabled;
+                AppSettings.McpServerPort = dto.McpServerPort is >= 1024 and <= 65535 ? dto.McpServerPort.Value : 8766;
                 // 逻辑分析仪依赖 MCP 管理；启用任一高级功能视为已解锁
                 if (AppSettings.LogicAnalyzerEnabled)
                     AppSettings.McpEnabled = true;
-                if (AppSettings.McpEnabled || AppSettings.LogicAnalyzerEnabled)
+                if (AppSettings.McpEnabled || AppSettings.LogicAnalyzerEnabled || AppSettings.McpServerEnabled)
                     AppSettings.AdvancedUnlocked = true;
             }
             catch (Exception ex)
@@ -118,7 +123,9 @@ public static class SettingsStore
                     CliPort = AppSettings.CliPort,
                     AdvancedUnlocked = AppSettings.AdvancedUnlocked,
                     McpEnabled = AppSettings.McpEnabled,
-                    LogicAnalyzerEnabled = AppSettings.LogicAnalyzerEnabled
+                    LogicAnalyzerEnabled = AppSettings.LogicAnalyzerEnabled,
+                    McpServerEnabled = AppSettings.McpServerEnabled,
+                    McpServerPort = AppSettings.McpServerPort
                 };
                 var json = JsonSerializer.Serialize(dto, JsonOptions);
                 var tempPath = FilePath + ".tmp";
