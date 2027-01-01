@@ -42,7 +42,9 @@ dotnet test tests/TOfont.Tests/TOfont.Tests.csproj
 
 - **允许**：个人学习、研究、实验、测试、个人项目，以及许可证列明的教育机构、慈善组织、公共研究/安全/健康/环保组织和政府机构的非商业用途；允许按许可证修改和再分发。
 - **禁止**：任何商业用途，包括把本项目或其衍生作品用于商业产品、商业服务、收费分发或商业项目。如需商业授权，请联系作者 [@dongbeiboy](https://github.com/dongbeiboy)。
-- **再分发要求**：须附带本许可证文本及 `Required Notice`，并保留第三方依赖的版权与许可声明（见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）。
+- **再分发要求**：须附带本许可证文本及 `Required Notice`，并保留第三方依赖的版权声明与许可全文（见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 与 [licenses/](licenses/)，发布产物根目录已随附）。
+
+以上为摘要，具体以 [LICENSE](LICENSE) 原文为准。
 
 ## 文档
 
